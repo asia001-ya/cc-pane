@@ -61,6 +61,11 @@ export default defineConfig(async () => ({
         // cargo 持续写入 build/*.exe 期间会撞 Windows 文件锁触发 EBUSY 让 Vite 退出。
         // 加 *-target 通配兜底,新增 target 目录不再需要改这里。
         "**/*-target/**",
+        // 后缀通配只兜住 xxx-target,漏掉**前缀式**命名(target-codex-check)——实测
+        // 它被监听后 cargo 写 build/*.exe 触发 EBUSY,dev server 直接退出(exit 1)。
+        "**/target-*/**",
+        // 跑测试/检查时的临时 CARGO_TARGET_DIR 落在这里(实测 3.4 万文件)。
+        "**/.tmp/**",
         "**/target-package*/**",
         "**/cc-panes-mobile/**",
         "**/_archived_v1/**",

@@ -102,6 +102,8 @@ docs/.vitepress/cache/
 
 # 本地临时产物（日志/截图/审阅中间文件）
 tmp/
+# 排障用的独立 cargo target / probe 目录（实测积到 20GB，绝不入库）
+.tmp/
 
 # opencode adapter runtime artifacts
 .opencode/
