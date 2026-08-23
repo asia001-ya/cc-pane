@@ -73,6 +73,91 @@ describe("terminal layout scheduler", () => {
     expect(term.focus).toHaveBeenCalledOnce();
   });
 
+  // 分屏切 pane 时，焦点还停在另一个终端的 xterm textarea 上。
+  // shouldFocusTerminal 若一律拒绝 TEXTAREA，新焦点 pane 永远拿不到光标——
+  // 用户点了左侧终端，光标仍闪在右侧（xterm 的输入载体本身就是 textarea）。
+  it("takes focus away from another terminal's helper textarea", () => {
+    const host = createRenderableHost();
+    const term = { cols: 80, rows: 24, focus: vi.fn() } as unknown as Terminal;
+    const fitAddon = { fit: vi.fn() } as unknown as FitAddon;
+
+    const otherTerminalInput = document.createElement("textarea");
+    otherTerminalInput.setAttribute("data-cc-panes-terminal-input", "true");
+    document.body.appendChild(otherTerminalInput);
+    otherTerminalInput.focus();
+
+    const scheduler = createTerminalLayoutScheduler({
+      getTerminal: () => term,
+      getFitAddon: () => fitAddon,
+      getHost: () => host,
+      getSessionId: () => "session-1",
+      isActive: () => true,
+      repaint: vi.fn(),
+      resizeBackend: vi.fn(),
+      logger: vi.fn(),
+    });
+
+    scheduler.flush("pane-focus", { focusIfSafe: true });
+    expect(term.focus).toHaveBeenCalledOnce();
+
+    otherTerminalInput.remove();
+  });
+
+  // 反面：真正的输入框（搜索框/表单）拿着焦点时不得抢——用户正在打字。
+  it("leaves focus alone when a real input holds it", () => {
+    const host = createRenderableHost();
+    const term = { cols: 80, rows: 24, focus: vi.fn() } as unknown as Terminal;
+    const fitAddon = { fit: vi.fn() } as unknown as FitAddon;
+
+    const searchBox = document.createElement("input");
+    document.body.appendChild(searchBox);
+    searchBox.focus();
+
+    const scheduler = createTerminalLayoutScheduler({
+      getTerminal: () => term,
+      getFitAddon: () => fitAddon,
+      getHost: () => host,
+      getSessionId: () => "session-1",
+      isActive: () => true,
+      repaint: vi.fn(),
+      resizeBackend: vi.fn(),
+      logger: vi.fn(),
+    });
+
+    scheduler.flush("pane-focus", { focusIfSafe: true });
+    expect(term.focus).not.toHaveBeenCalled();
+
+    searchBox.remove();
+  });
+
+  // focusIfSafe 是「调度那一刻」的快照，而分屏两格都可见 → allowInactive 放行
+  // 失焦格继续 layout。切 pane 后旧格在途的 refit 若照着陈旧快照夺焦，就会把
+  // 焦点从用户刚点的那格抢回来——表现为两个终端的光标状态都不对。
+  it("drops a stale focus request when the view is no longer the focused pane", () => {
+    const host = createRenderableHost();
+    const term = { cols: 80, rows: 24, focus: vi.fn() } as unknown as Terminal;
+    const fitAddon = { fit: vi.fn() } as unknown as FitAddon;
+    let active = true;
+
+    const scheduler = createTerminalLayoutScheduler({
+      getTerminal: () => term,
+      getFitAddon: () => fitAddon,
+      getHost: () => host,
+      getSessionId: () => "session-1",
+      isActive: () => active,
+      repaint: vi.fn(),
+      resizeBackend: vi.fn(),
+      logger: vi.fn(),
+    });
+
+    // 调度时是焦点，执行前用户切到了另一个 pane。
+    active = false;
+    scheduler.flush("active.refit", { focusIfSafe: true, allowInactive: true });
+
+    expect(fitAddon.fit).toHaveBeenCalledOnce(); // layout 照做（可见就该 refit）
+    expect(term.focus).not.toHaveBeenCalled(); // 但不许夺焦
+  });
+
   it("defers layout when inactive", () => {
     const host = createRenderableHost();
     const fitAddon = { fit: vi.fn() } as unknown as FitAddon;

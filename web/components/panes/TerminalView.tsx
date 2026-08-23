@@ -45,10 +45,8 @@ import { createTerminalSlotHolder } from "@/lib/terminalSlot";
 import { startLaunchBackfillIfNeeded } from "./terminalLaunchBackfill";
 import type { ViewRole } from "@/stores/useTabViewStateStore";
 import {
-  useAggregateVisibilitySubscription,
-  useDowngradeVisibility,
-  useViewVisibilityEdgeSubscription,
-  useViewVisibilityReaders,
+  useAggregateVisibilitySubscription, useDowngradeVisibility, useFocusTerminalOnPaneFocus,
+  useViewVisibilityEdgeSubscription, useViewVisibilityReaders,
 } from "./useDowngradeVisibility";
 import { replayAttachedSession } from "./terminalReplay";
 import { reconnectTerminalSession } from "./terminalReconnect";
@@ -81,7 +79,7 @@ import { attachTerminalInputDebugLog } from "./terminalInputDebug";
 import { attachTerminalDomInputFallback } from "./terminalDomInputFallback";
 import { attachTerminalImeGuard, isLinuxWebKitImeEnvironment } from "./terminalImeGuard";
 import { isTerminalCopyShortcut, isTerminalPasteShortcut } from "./terminalKeyboard";
-import { isXtermFocusReportInput } from "./terminalFocusReport";
+import { isFocusReportingEnabled, isXtermFocusReportInput } from "./terminalFocusReport";
 import { createTerminalWriteFlowControl } from "./terminalWriteFlowControl";
 import { resolveCliTool, resolveLaunchId, resolveRuntimeKind } from "./terminalLaunchIdentity";
 import { notifySessionClaimed } from "./terminalSessionNotices";
@@ -127,7 +125,6 @@ import {
   writeTerminalReply,
 } from "./terminalViewHelpers";
 import "@xterm/xterm/css/xterm.css";
-
 import type { CliTool, CreateSessionRequest, SshConnectionInfo, TerminalRendererMode, TerminalThemeMode, WslLaunchInfo } from "@/types";
 const TERMINAL_DEBUG = import.meta.env.DEV;
 const IS_WINDOWS = typeof navigator !== "undefined" && navigator.platform.startsWith("Win");
@@ -257,7 +254,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const outputUnsubRef = useRef<(() => void) | null>(null);
     const exitUnsubRef = useRef<(() => void) | null>(null);
     const desyncUnsubRef = useRef<(() => void) | null>(null);
-    const wheelHandlerRef = useRef<((e: WheelEvent) => void) | null>(null);
     const pasteHandlerRef = useRef<((e: ClipboardEvent) => void) | null>(null);
     // 右键菜单"粘贴"入口：init 闭包里把 pasteTerminalPayload 暴露到这里。
     const pasteRequestRef = useRef<(() => void) | null>(null);
@@ -332,8 +328,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
     const onReconnectRef = useRef(props.onReconnect);
     const debugInstanceIdRef = useRef(`term-${Math.random().toString(36).slice(2, 8)}`);
     const trackedBufferTypeRef = useRef<"unknown" | "normal" | "alternate">("unknown");
-    const focusReportModeRef = useRef(false);
-    const lastWheelDecisionRef = useRef<string | null>(null);
     const lastDragFitAtRef = useRef(0);
     const layoutActiveRef = useRef(props.layoutActive ?? true);
     const hiddenWriteBufferRef = useRef<TerminalHiddenWriteBuffer | null>(null);
@@ -419,7 +413,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       if (trackedBufferTypeRef.current === next) return;
       const previous = trackedBufferTypeRef.current;
       trackedBufferTypeRef.current = next;
-      lastWheelDecisionRef.current = null;
       debugLog("buffer.changed", {
         reason,
         previousBuffer: previous,
@@ -627,6 +620,8 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
         [flushHiddenWrites, isRenderVisible],
       ),
     );
+    // 焦点边沿：本 pane 成为 activePane 时把光标交给 xterm（判据与门见 hook 注释）。
+    useFocusTerminalOnPaneFocus(props, terminalInstanceRef);
 
     useEffect(() => {
       const effectiveRendererMode = resolveRendererMode(terminalRendererMode);
@@ -753,11 +748,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       imeGuardRef.current?.dispose();
       imeGuardRef.current = null;
 
-      // Remove the wheel handler before disposing xterm.
-      if (wheelHandlerRef.current && terminalInstanceRef.current?.element) {
-        terminalInstanceRef.current.element.removeEventListener('wheel', wheelHandlerRef.current);
-        wheelHandlerRef.current = null;
-      }
       if (pasteHandlerRef.current && terminalInstanceRef.current?.textarea) {
         terminalInstanceRef.current.textarea.removeEventListener('paste', pasteHandlerRef.current, true);
         pasteHandlerRef.current = null;
@@ -779,8 +769,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       writeFlowControlRef.current?.reset();
       writeFlowControlRef.current = null;
       trackedBufferTypeRef.current = "unknown";
-      focusReportModeRef.current = false;
-      lastWheelDecisionRef.current = null;
 
       rendererToDispose?.dispose();
       if (fitToDispose) {
@@ -823,7 +811,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
       await bindTerminalSessionCallbacks(sessionId, {
         terminalInstanceRef,
         serializeAddonRef,
-        focusReportModeRef,
         hiddenWriteBufferRef,
         layoutSchedulerRef,
         outputUnsubRef,
@@ -942,8 +929,8 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
           // 无条件常量化：若随壁纸设置开关，切壁纸就得重建终端（渲染生命周期红线）。
           // 恒开后开关壁纸只改主题 alpha；代价是不透明时的微小合成开销。
           allowTransparency: true,
-          cursorBlink,
-          cursorStyle,
+          // 失焦格不画光标：默认 outline 在小字号分屏下与实心块分不出来（判据见测试）。
+          cursorBlink, cursorStyle, cursorInactiveStyle: "none",
           fastScrollSensitivity: 5,
           fontSize,
           minimumContrastRatio: 4.5,
@@ -967,7 +954,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
         serializeAddonRef.current = serialize;
         term.open(terminalRef.current);
         applyTerminalElementTheme(term, xtermTheme);
-        focusReportModeRef.current = false;
         writeFlowControlRef.current = createTerminalWriteFlowControl(term);
         terminalInstanceRef.current = term;
         fitAddonRef.current = fit;
@@ -1410,11 +1396,11 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
             data: summarizeTerminalInputData(data),
             disconnected: isDisconnectedRef.current,
             hasSession: Boolean(currentSessionIdRef.current),
-            focusReportMode: focusReportModeRef.current,
+            focusReportMode: isFocusReportingEnabled(term),
           });
           domInputFallbackRef.current?.recordXtermData(data);
           inputTraceRef.current?.onData(data);
-          if (isXtermFocusReportInput(data) && !focusReportModeRef.current) {
+          if (isXtermFocusReportInput(data) && !isFocusReportingEnabled(term)) {
             debugLog("input.xterm.drop.focus-report", {
               traceId,
               data: summarizeTerminalInputData(data),
@@ -1484,40 +1470,6 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
           });
         });
         observer.observe(terminalRef.current);
-
-        // Convert wheel events into arrow keys while the alternate buffer is
-        // active (native-mode TUIs: vim, and since docs/73 §2.x also codex/opencode).
-        // Strip-mode CLIs (claude) keep output in the normal buffer so the wheel
-        // scrolls history instead of selecting old prompts.
-        const wheelHandler = (e: WheelEvent) => {
-          const bufferType = term.buffer.active.type;
-          const decision = keepCliOutputInNormalBuffer
-            ? "agent-normal-scroll"
-            : bufferType === "alternate"
-              ? "alternate-handle"
-              : "normal-bypass";
-          if (lastWheelDecisionRef.current !== decision) {
-            lastWheelDecisionRef.current = decision;
-            debugLog("wheel.mode", {
-              bufferType,
-              decision,
-              deltaMode: e.deltaMode,
-            });
-          }
-          if (keepCliOutputInNormalBuffer) return;
-          if (bufferType !== 'alternate') return;
-          e.preventDefault();
-          e.stopPropagation();
-          const lines = Math.max(1, Math.round(Math.abs(e.deltaY) / 40));
-          const arrow = e.deltaY < 0 ? '\x1b[A' : '\x1b[B';
-          if (currentSessionIdRef.current && !readOnlyRef.current) {
-            void terminalService
-              .write(currentSessionIdRef.current, arrow.repeat(lines), { source: "system" })
-              .catch((error) => console.warn("[TerminalView] wheel input failed:", error));
-          }
-        };
-        term.element?.addEventListener('wheel', wheelHandler, { passive: false });
-        wheelHandlerRef.current = wheelHandler;
 
         resizeObserverRef.current = observer;
         syncTrackedBufferType("xterm.initialized");

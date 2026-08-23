@@ -2,7 +2,6 @@ import type { Terminal } from "@xterm/xterm";
 
 import { getErrorMessage } from "@/utils";
 import { detectAlternateBufferTransitions } from "./terminalBufferMode";
-import { detectFocusReportMode } from "./terminalFocusReport";
 import {
   createTerminalHiddenWriteBuffer,
   type TerminalHiddenWriteBuffer,
@@ -17,7 +16,6 @@ export interface CreateTerminalOutputHandlerOptions {
   /** 事件源会话 id：日志归因 + seq 记账（noteWritten/invalidate）的键。 */
   sessionId: string;
   terminalRef: RefValue<Terminal | null>;
-  focusReportModeRef: RefValue<boolean>;
   hiddenWriteBufferRef: RefValue<TerminalHiddenWriteBuffer | null>;
   /** 本终端当前是否值得渲染（可见 且 所在布局是当前布局）。 */
   isRenderVisible: () => boolean;
@@ -87,7 +85,6 @@ export function flushHiddenOutputBeforeExit({
 export function createTerminalOutputHandler({
   sessionId,
   terminalRef,
-  focusReportModeRef,
   hiddenWriteBufferRef,
   isRenderVisible,
   keepCliOutputInNormalBuffer,
@@ -98,15 +95,6 @@ export function createTerminalOutputHandler({
 }: CreateTerminalOutputHandlerOptions): (data: string, endSeq?: number) => void {
   return (data: string, endSeq?: number) => {
     const term = terminalRef.current;
-    const focusReportMode = detectFocusReportMode(data, focusReportModeRef.current);
-    if (focusReportMode !== focusReportModeRef.current) {
-      debugLog("output.focus-report-mode.changed", {
-        bindSessionId: sessionId,
-        enabled: focusReportMode,
-      });
-      focusReportModeRef.current = focusReportMode;
-    }
-
     const transitions = detectAlternateBufferTransitions(data);
     const renderedData = renderTerminalData(data);
     if (transitions.length > 0) {

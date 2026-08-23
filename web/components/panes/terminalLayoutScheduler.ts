@@ -69,9 +69,17 @@ function cancelFrame(id: number): void {
   window.clearTimeout(id);
 }
 
+/**
+ * 夺焦是否安全：正在打字的真输入框不抢，**另一个终端**要抢。
+ *
+ * xterm 的输入载体就是一个 textarea，按 tagName 一律拒绝会让分屏切 pane 时
+ * 新焦点终端永远拿不到光标——用户点了左侧，光标仍闪在右侧。终端的 textarea
+ * 由 TerminalView 打上 data-cc-panes-terminal-input 标记，据此与搜索框/表单区分。
+ */
 function shouldFocusTerminal(): boolean {
   const active = document.activeElement;
   if (!active) return true;
+  if (active instanceof HTMLElement && active.dataset.ccPanesTerminalInput === "true") return true;
   return active.tagName !== "INPUT" && active.tagName !== "TEXTAREA";
 }
 
@@ -226,7 +234,10 @@ export function createTerminalLayoutScheduler({
 
     repaint(reason);
 
-    if (options.focusIfSafe && shouldFocusTerminal()) {
+    // focusIfSafe 是调度那一刻的快照，但 allowInactive 会放行失焦格继续 layout
+    // （分屏两格都可见）。执行时必须重新确认焦点仍在本视图，否则切 pane 后旧格
+    // 在途的 refit 会把焦点从用户刚点的那格抢回来。
+    if (options.focusIfSafe && isActive() && shouldFocusTerminal()) {
       term.focus();
     }
 

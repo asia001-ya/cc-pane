@@ -61,6 +61,8 @@ export function useTerminalAppearanceSync({
     term.options.fontFamily = fontFamily;
     term.options.cursorStyle = cursorStyle;
     term.options.cursorBlink = cursorBlink;
+    // 与创建时同口径：失焦格不画光标，否则分屏时两个终端都闪光标、分不清焦点。
+    term.options.cursorInactiveStyle = "none";
     // xterm 6 起 scrollback 运行时可热更：改小立即裁掉最旧的超出行（不可恢复），
     // 改大对已裁行无追溯，仅对后续输出生效。
     term.options.scrollback = scrollback;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  detectFocusReportMode,
+  isFocusReportingEnabled,
   isXtermFocusReportInput,
   XTERM_FOCUS_IN_REPORT,
   XTERM_FOCUS_OUT_REPORT,
@@ -15,11 +15,16 @@ describe("terminal focus reports", () => {
     expect(isXtermFocusReportInput("@")).toBe(false);
   });
 
-  it("tracks focus reporting mode from backend output", () => {
-    expect(detectFocusReportMode("hello", false)).toBe(false);
-    expect(detectFocusReportMode("\x1b[?1004h", false)).toBe(true);
-    expect(detectFocusReportMode("before\x1b[?1004hafter", false)).toBe(true);
-    expect(detectFocusReportMode("\x1b[?1004l", true)).toBe(false);
-    expect(detectFocusReportMode("\x1b[?1004h\x1b[?1004l", false)).toBe(false);
+  it("reads the focus reporting mode from xterm's own parser state", () => {
+    expect(isFocusReportingEnabled({ modes: { sendFocusMode: true } })).toBe(true);
+    expect(isFocusReportingEnabled({ modes: { sendFocusMode: false } })).toBe(false);
+  });
+
+  // 读不到就放行：丢弃才是有害的一侧（CLI 索取了却收不到上报 = 永久不知道焦点变化），
+  // 多转发一个 CLI 会忽略的序列无害。旧 xterm / 测试替身缺 modes 时不得退化成静默丢弃。
+  it("lets focus reports through when the mode is unreadable", () => {
+    expect(isFocusReportingEnabled(null)).toBe(true);
+    expect(isFocusReportingEnabled({})).toBe(true);
+    expect(isFocusReportingEnabled({ modes: {} })).toBe(true);
   });
 });
