@@ -15,7 +15,7 @@ import {
 } from "@/stores";
 import {
   historyService,
-  checkUpdateSilent,
+  // checkUpdateSilent,  // 版本检测暂时停用，见下方启动 effect
   markTabReclaimed as popupMarkReclaimed,
   getPoppedTabs,
 } from "@/services";
@@ -65,10 +65,12 @@ export function useAppLifecycleLate(): {
       if (cancelled) return;
       const summary = await logRestoreReport();
       if (!cancelled) useRestoreReportStore.getState().setSummary(summary);
-      // 应用启动后静默检查更新（仅写入 store，不弹窗）
-      if (isTauriRuntime()) {
-        checkUpdateSilent().catch(console.error);
-      }
+      // 启动静默检查更新——暂时停用（目前不需要版本检测）。
+      // 恢复方法：取消下面两行与顶部 import 的注释即可；检测地址在
+      // src-tauri/tauri.conf.json 的 updater.endpoints。
+      // if (isTauriRuntime()) {
+      //   checkUpdateSilent().catch(console.error);
+      // }
       const loadedSettings = useSettingsStore.getState().settings;
       if (shouldOpenOnboarding(loadedSettings?.general ?? null)) {
         useDialogStore.getState().openOnboarding();
