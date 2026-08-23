@@ -110,7 +110,7 @@ function getIssueMessage(
       "wsl_local_path_missing": "WSL 环境需要先设置本机工作空间路径。",
       "ssh_machine_missing": "SSH 环境需要先选择机器。",
       "ssh_machine_not_found": "找不到已保存的 SSH 机器：{{machineId}}",
-      "ssh_path_missing": "SSH 环境需要填写远端路径。",
+      "ssh_path_missing": "SSH 环境需要填写远端路径。", "ssh_project_requires_ssh": "该项目只能在 SSH 环境启动。",
     }[issue.code],
   });
 }

@@ -634,6 +634,34 @@ describe("workspaceLaunch", () => {
     expect(options?.wsl).toBeUndefined();
   });
 
+  it("rejects a non-SSH environment for an SSH-backed project", () => {
+    const workspace = createTestWorkspace({
+      path: "D:/workspace-root",
+      defaultEnvironment: "local",
+    });
+    const project = createTestWorkspaceProject({
+      path: "ssh://dev@devbox.local/home/dev/repo",
+      ssh: {
+        host: "devbox.local",
+        port: 22,
+        user: "dev",
+        remotePath: "/home/dev/repo",
+      },
+    });
+
+    const { options, issue } = resolveWorkspaceProjectLaunchOptions({
+      workspace,
+      project,
+      cliTool: "claude",
+      environment: "local",
+      machines: [],
+      platform: "windows",
+    });
+
+    expect(options).toBeNull();
+    expect(issue?.code).toBe("ssh_project_requires_ssh");
+  });
+
   it("returns a WSL issue instead of falling back locally when a project cannot be mapped", () => {
     const workspace = createTestWorkspace({
       path: undefined,

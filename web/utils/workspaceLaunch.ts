@@ -24,7 +24,7 @@ export type WorkspaceLaunchIssueCode =
   | "wsl_local_path_missing"
   | "ssh_machine_missing"
   | "ssh_machine_not_found"
-  | "ssh_path_missing";
+  | "ssh_path_missing" | "ssh_project_requires_ssh";
 
 export interface WorkspaceLaunchIssue {
   environment: WorkspaceLaunchEnvironment;
@@ -207,6 +207,7 @@ export function getWorkspaceLaunchIssueKey(
       return "workspaceEnv.issue.sshMachineNotFound";
     case "ssh_path_missing":
       return "workspaceEnv.issue.sshPathMissing";
+    case "ssh_project_requires_ssh": return "workspaceEnv.issue.sshProjectRequiresSsh";
   }
 }
 
@@ -264,8 +265,10 @@ export function resolveWorkspaceProjectLaunchOptions(
   const platform = params.platform ?? detectAppPlatform();
   const { workspace, project, cliTool, providerId, providerSelection, machines } = params;
   const boundProfileId = project.launchProfileId ?? workspace.launchProfileId;
+  const environment = params.environment ?? (project.ssh ? "ssh" : resolveCliEnvironmentDefault(workspace, cliTool) ?? getWorkspaceDefaultEnvironment(workspace));
 
   if (project.ssh) {
+    if (environment !== "ssh") return { options: null, issue: { environment, code: "ssh_project_requires_ssh" } };
     const launchProfileId = params.launchProfileId
       ?? resolveBoundLaunchProfileId(boundProfileId, cliTool, "ssh");
     const machine = machines.find(
@@ -294,10 +297,6 @@ export function resolveWorkspaceProjectLaunchOptions(
     };
   }
 
-  const environment =
-    params.environment
-    ?? resolveCliEnvironmentDefault(workspace, cliTool)
-    ?? getWorkspaceDefaultEnvironment(workspace);
   const launchProfileId = params.launchProfileId
     ?? resolveBoundLaunchProfileId(boundProfileId, cliTool, environment);
 

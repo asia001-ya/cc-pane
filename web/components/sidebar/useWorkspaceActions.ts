@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { startTransition, useState, useEffect, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
@@ -12,6 +12,44 @@ import { useProjectHygiene } from "./useProjectHygiene";
 
 interface UseWorkspaceActionsParams {
   onOpenTerminal: (opts: OpenTerminalOptions) => void;
+}
+
+const WORKSPACE_EXPANSION_SETTLE_MS = 180;
+const GIT_PROBE_CONCURRENCY = 2;
+
+interface ProjectProbeRequest {
+  path: string;
+  branch: boolean;
+  worktrees: boolean;
+}
+
+interface ProjectProbeResult {
+  path: string;
+  branchRequested: boolean;
+  branch: string | null;
+  worktreesRequested: boolean;
+  worktrees: WorktreeInfo[];
+}
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+
+  async function consume() {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await worker(items[index]);
+    }
+  }
+
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  await Promise.all(Array.from({ length: workerCount }, () => consume()));
+  return results;
 }
 
 export function useWorkspaceActions({ onOpenTerminal }: UseWorkspaceActionsParams) {
@@ -36,6 +74,11 @@ export function useWorkspaceActions({ onOpenTerminal }: UseWorkspaceActionsParam
   const [worktreeCache, setWorktreeCache] = useState<Record<string, WorktreeInfo[]>>({});
   const requestedGitBranches = useRef(new Set<string>());
   const requestedWorktrees = useRef(new Set<string>());
+  const mountedRef = useRef(true);
+
+  useEffect(() => () => {
+    mountedRef.current = false;
+  }, []);
 
 
   // Dialog 状态
@@ -98,17 +141,13 @@ export function useWorkspaceActions({ onOpenTerminal }: UseWorkspaceActionsParam
   }, []);
 
   // Worktree 列表
-  const fetchWorktrees = useCallback(async (path: string) => {
+  const fetchWorktrees = useCallback(async (path: string): Promise<WorktreeInfo[]> => {
     try {
-      const isGit = await worktreeService.isGitRepo(path);
-      if (isGit) {
-        const wts = await worktreeService.list(path);
-        setWorktreeCache((prev) => ({ ...prev, [path]: wts }));
-      } else {
-        setWorktreeCache((prev) => ({ ...prev, [path]: [] }));
-      }
+      // list_worktrees already discovers the repository root. A separate
+      // is_git_repo call would repeat that Git process for every project.
+      return await worktreeService.list(path);
     } catch {
-      setWorktreeCache((prev) => ({ ...prev, [path]: [] }));
+      return [];
     }
   }, []);
 
@@ -132,25 +171,76 @@ export function useWorkspaceActions({ onOpenTerminal }: UseWorkspaceActionsParam
       ? expandedWorkspace.projects
       : [];
 
+    const requests: ProjectProbeRequest[] = [];
+
     for (const project of projects) {
       if (!project || typeof project.path !== "string" || project.path.trim() === "") {
         continue;
       }
       const projectPath = project.path;
-      if (!(projectPath in gitBranches) && !requestedGitBranches.current.has(projectPath)) {
+      const needsBranch = !(projectPath in gitBranches)
+        && !requestedGitBranches.current.has(projectPath);
+      const needsWorktrees = !(projectPath in worktreeCache)
+        && !requestedWorktrees.current.has(projectPath);
+
+      if (!needsBranch && !needsWorktrees) continue;
+
+      if (needsBranch) {
         requestedGitBranches.current.add(projectPath);
-        void fetchGitBranch(projectPath).then((branch) => {
-          setGitBranches((prev) => {
-            if (projectPath in prev && prev[projectPath] === branch) return prev;
-            return { ...prev, [projectPath]: branch };
-          });
-        });
       }
-      if (!(projectPath in worktreeCache) && !requestedWorktrees.current.has(projectPath)) {
+      if (needsWorktrees) {
         requestedWorktrees.current.add(projectPath);
-        void fetchWorktrees(projectPath);
       }
+
+      requests.push({ path: projectPath, branch: needsBranch, worktrees: needsWorktrees });
     }
+
+    if (requests.length === 0) return;
+
+    let started = false;
+    const timerId = window.setTimeout(() => {
+      started = true;
+      void mapWithConcurrency(requests, GIT_PROBE_CONCURRENCY, async (request) => {
+        // Keep subprocess pressure bounded on Windows. These calls are
+        // intentionally sequential inside each limited worker.
+        const branch = request.branch ? await fetchGitBranch(request.path) : null;
+        const worktrees = request.worktrees ? await fetchWorktrees(request.path) : [];
+        return {
+          path: request.path,
+          branchRequested: request.branch,
+          branch,
+          worktreesRequested: request.worktrees,
+          worktrees,
+        } satisfies ProjectProbeResult;
+      }).then((results) => {
+        if (!mountedRef.current) return;
+
+        const branchUpdates: Record<string, string | null> = {};
+        const worktreeUpdates: Record<string, WorktreeInfo[]> = {};
+        for (const result of results) {
+          if (result.branchRequested) branchUpdates[result.path] = result.branch;
+          if (result.worktreesRequested) worktreeUpdates[result.path] = result.worktrees;
+        }
+
+        startTransition(() => {
+          if (Object.keys(branchUpdates).length > 0) {
+            setGitBranches((prev) => ({ ...prev, ...branchUpdates }));
+          }
+          if (Object.keys(worktreeUpdates).length > 0) {
+            setWorktreeCache((prev) => ({ ...prev, ...worktreeUpdates }));
+          }
+        });
+      });
+    }, WORKSPACE_EXPANSION_SETTLE_MS);
+
+    return () => {
+      if (started) return;
+      window.clearTimeout(timerId);
+      for (const request of requests) {
+        if (request.branch) requestedGitBranches.current.delete(request.path);
+        if (request.worktrees) requestedWorktrees.current.delete(request.path);
+      }
+    };
   }, [expandedWorkspace, expandedWorkspaceId, fetchGitBranch, fetchWorktrees, gitBranches, worktreeCache]);
 
   // ============ 工作空间操作 ============

@@ -80,19 +80,37 @@ vi.mock("@/stores/useDialogStore", () => ({
 // --- useWorkspacesStore: selector 化 + getState ---
 let storeState: Record<string, unknown>;
 // 终端模式接线后 WorkspaceTree 还订阅 usePanesStore（projects 模式下 selector 返回 null/常量）
-const panesState = { layouts: [], rootPane: { type: "panel", id: "p", tabs: [], activeTabId: "" }, currentLayoutId: "l1" };
+interface PanesMockState {
+  layouts: unknown[];
+  rootPane: { type: string; id: string; tabs: unknown[]; activeTabId: string };
+  currentLayoutId: string;
+}
+
+const panesState: PanesMockState = {
+  layouts: [],
+  rootPane: { type: "panel", id: "p", tabs: [], activeTabId: "" },
+  currentLayoutId: "l1",
+};
+const panesSelectors: Array<(state: typeof panesState) => unknown> = [];
+const terminalStatusSelectors: Array<(state: { statusMap: Map<string, unknown> }) => unknown> = [];
 vi.mock("@/stores", () => ({
   useWorkspacesStore: Object.assign(
     (selector: (s: unknown) => unknown) => selector(storeState),
     { getState: () => storeState },
   ),
   usePanesStore: Object.assign(
-    (selector: (s: unknown) => unknown) => selector(panesState),
+    (selector: (s: typeof panesState) => unknown) => {
+      panesSelectors.push(selector);
+      return selector(panesState);
+    },
     { getState: () => panesState },
   ),
 }));
 vi.mock("@/stores/useTerminalStatusStore", () => ({
-  useTerminalStatusStore: (selector: (s: unknown) => unknown) => selector({ statusMap: new Map() }),
+  useTerminalStatusStore: (selector: (s: { statusMap: Map<string, unknown> }) => unknown) => {
+    terminalStatusSelectors.push(selector);
+    return selector({ statusMap: new Map() });
+  },
 }));
 
 let layoutState: Record<string, unknown>;
@@ -155,6 +173,8 @@ describe("getReorderedWorkspaceNames", () => {
 describe("WorkspaceTree component", () => {
   beforeEach(() => {
     handleCreateWorkspace.mockClear();
+    panesSelectors.length = 0;
+    terminalStatusSelectors.length = 0;
     storeState = {
       workspaces: [],
       workspaceFilter: { query: "", colors: [], group: null },
@@ -169,6 +189,24 @@ describe("WorkspaceTree component", () => {
       collapsedWorkspaceGroups: [],
       toggleWorkspaceGroup: vi.fn(),
     };
+  });
+
+  it("does not subscribe the project tree to pane or terminal status changes", () => {
+    render(<WorkspaceTree onOpenTerminal={vi.fn()} />);
+
+    const nextPanesState = {
+      ...panesState,
+      layouts: [{ id: "l2" }],
+      currentLayoutId: "l2",
+    };
+    expect(panesSelectors).toHaveLength(3);
+    expect(panesSelectors.map((selector) => selector(panesState))).toEqual([null, null, null]);
+    expect(panesSelectors.map((selector) => selector(nextPanesState))).toEqual([null, null, null]);
+
+    expect(terminalStatusSelectors).toHaveLength(1);
+    const statusSelector = terminalStatusSelectors[0];
+    expect(statusSelector({ statusMap: new Map() })).toBeNull();
+    expect(statusSelector({ statusMap: new Map([["session-1", { status: "active" }]]) })).toBeNull();
   });
 
   it("空工作空间时显示 noWorkspaces 与计数 0", () => {

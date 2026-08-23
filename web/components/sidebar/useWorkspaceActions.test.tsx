@@ -1,6 +1,6 @@
 import "@/i18n";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { open } from "@tauri-apps/plugin-dialog";
 import { toast } from "sonner";
 import { useWorkspaceActions } from "./useWorkspaceActions";
@@ -77,6 +77,10 @@ function setup() {
 }
 
 describe("useWorkspaceActions", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     for (const fn of Object.values(storeActions)) fn.mockReset().mockResolvedValue(undefined);
     for (const fn of Object.values(paneActions)) fn.mockReset();
@@ -417,6 +421,73 @@ describe("useWorkspaceActions", () => {
   });
 
   describe("Git 分支与 Worktree 缓存", () => {
+    it("waits for the expansion animation, limits probes, and commits one batch", async () => {
+      vi.useFakeTimers();
+      const paths = ["alpha", "beta", "gamma", "delta"].map((name) => `D:/repos/${name}`);
+      const ws = makeWorkspace({
+        projects: paths.map((path, index) => makeProject({ id: `p${index}`, path })),
+      });
+      const pendingBranches: Array<() => void> = [];
+      let activeBranches = 0;
+      let maxActiveBranches = 0;
+
+      vi.mocked(invokeOrApi).mockImplementation(async (_command, args) => {
+        const path = (args as { path: string }).path;
+        activeBranches += 1;
+        maxActiveBranches = Math.max(maxActiveBranches, activeBranches);
+        await new Promise<void>((resolve) => {
+          pendingBranches.push(() => {
+            activeBranches -= 1;
+            resolve();
+          });
+        });
+        return `${path.split("/").pop()}-branch`;
+      });
+      vi.mocked(worktreeService.list).mockResolvedValue([]);
+      useWorkspacesStore.setState({ workspaces: [ws], expandedWorkspaceId: ws.id });
+
+      let renderCount = 0;
+      const { result } = renderHook(() => {
+        renderCount += 1;
+        return useWorkspaceActions({ onOpenTerminal });
+      });
+
+      await act(async () => vi.advanceTimersByTimeAsync(179));
+      expect(invokeOrApi).not.toHaveBeenCalled();
+
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(invokeOrApi).toHaveBeenCalledTimes(2);
+      expect(maxActiveBranches).toBe(2);
+
+      const firstBatch = pendingBranches.splice(0);
+      await act(async () => {
+        firstBatch.forEach((release) => release());
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(invokeOrApi).toHaveBeenCalledTimes(4);
+      expect(result.current.gitBranches).toEqual({});
+
+      const rendersBeforeCommit = renderCount;
+      const secondBatch = pendingBranches.splice(0);
+      await act(async () => {
+        secondBatch.forEach((release) => release());
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(result.current.gitBranches).toEqual({
+        "D:/repos/alpha": "alpha-branch",
+        "D:/repos/beta": "beta-branch",
+        "D:/repos/gamma": "gamma-branch",
+        "D:/repos/delta": "delta-branch",
+      });
+      expect(result.current.worktreeCache).toEqual(Object.fromEntries(
+        paths.map((path) => [path, []]),
+      ));
+      expect(renderCount - rendersBeforeCommit).toBe(1);
+      expect(maxActiveBranches).toBe(2);
+      expect(worktreeService.isGitRepo).not.toHaveBeenCalled();
+    });
+
     it("展开工作空间时为每个项目拉取分支和 worktree", async () => {
       const ws = makeWorkspace({
         projects: [
@@ -455,7 +526,7 @@ describe("useWorkspaceActions", () => {
       const ws = makeWorkspace({ projects: [makeProject({ path: "D:/repos/plain" })] });
       useWorkspacesStore.setState({ workspaces: [ws], expandedWorkspaceId: ws.id });
       vi.mocked(invokeOrApi).mockRejectedValue(new Error("not a repo"));
-      vi.mocked(worktreeService.isGitRepo).mockResolvedValue(false);
+      vi.mocked(worktreeService.list).mockRejectedValue(new Error("not a repo"));
 
       const { result } = setup();
 
@@ -463,7 +534,8 @@ describe("useWorkspaceActions", () => {
         expect(result.current.gitBranches).toEqual({ "D:/repos/plain": null });
         expect(result.current.worktreeCache).toEqual({ "D:/repos/plain": [] });
       });
-      expect(worktreeService.list).not.toHaveBeenCalled();
+      expect(worktreeService.list).toHaveBeenCalledTimes(1);
+      expect(worktreeService.isGitRepo).not.toHaveBeenCalled();
     });
 
     it("路径为空白的项目被跳过，未展开工作空间时不拉取", async () => {

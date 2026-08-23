@@ -133,11 +133,11 @@ export default function WorkspaceTree({ onOpenTerminal, renderSectionHeader, col
   // 终端模式的数据派生：只在该模式下订阅 panes/status，项目模式零开销
   const layouts = usePanesStore((s) => (treeMode === "terminals" ? s.layouts : null));
   const rootPane = usePanesStore((s) => (treeMode === "terminals" ? s.rootPane : null));
-  const currentLayoutId = usePanesStore((s) => s.currentLayoutId);
-  const statusMap = useTerminalStatusStore((s) => s.statusMap);
+  const currentLayoutId = usePanesStore((s) => (treeMode === "terminals" ? s.currentLayoutId : null));
+  const statusMap = useTerminalStatusStore((s) => (treeMode === "terminals" ? s.statusMap : null));
   const firstPrompts = useFirstPromptIndex(treeMode === "terminals");
   const workspaceTerminals = useMemo(() => {
-    if (treeMode !== "terminals" || !layouts || !rootPane) return null;
+    if (treeMode !== "terminals" || !layouts || !rootPane || !currentLayoutId || !statusMap) return null;
     return deriveWorkspaceTerminals(
       { layouts, rootPane, currentLayoutId },
       workspaces,
