@@ -9,6 +9,7 @@ import type { TerminalViewHandle } from "@/components/panes";
 import SelfChatContextBar from "./SelfChatContextBar";
 import { useSelfChatStore, useSettingsStore, usePanesStore } from "@/stores";
 import { selfChatService, terminalService } from "@/services";
+import type { CreateSessionOutcome } from "@/types";
 
 const LOG_PREFIX = "[SelfChat]";
 
@@ -103,7 +104,8 @@ export default function SelfChatManager() {
   }, [activeSession, endSession]);
 
   const handleSessionCreated = useCallback(
-    (ptySessionId: string) => {
+    (outcome: CreateSessionOutcome) => {
+      const ptySessionId = outcome.sessionId;
       const session = useSelfChatStore.getState().activeSession;
       if (session) {
         console.info(`${LOG_PREFIX} PTY session created: ${ptySessionId}, selfChatId=${session.id}`);

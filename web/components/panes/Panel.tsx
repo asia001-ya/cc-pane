@@ -295,8 +295,8 @@ export default memo(function Panel({ pane }: PanelProps) {
   );
 
   const handleSessionCreated = useCallback(
-    (tabId: string, sessionId: string, terminalPaneId?: string) =>
-      updateTabSession(pane.id, tabId, sessionId, terminalPaneId),
+    (tabId: string, outcome: import("@/types").CreateSessionOutcome, terminalPaneId?: string) =>
+      updateTabSession(pane.id, tabId, outcome, terminalPaneId),
     [pane.id, updateTabSession]
   );
 
@@ -485,7 +485,7 @@ export default memo(function Panel({ pane }: PanelProps) {
               showTerminalStatusBar={showTerminalStatusBar}
               paneId={pane.id}
               isPoppedOut={isTabPoppedOut(tab.id)}
-              onSessionCreated={(sid, terminalPaneId) => handleSessionCreated(tab.id, sid, terminalPaneId)}
+              onSessionCreated={(outcome, terminalPaneId) => handleSessionCreated(tab.id, outcome, terminalPaneId)}
               onSessionExited={(code, terminalPaneId) => handleSessionExited(tab.id, code, terminalPaneId)}
               onTerminalRef={(terminalPaneId, ref) => setTerminalRef(`${tab.id}:${terminalPaneId}`, ref)}
               onReconnect={tab.ssh ? (terminalPaneId) => handleReconnect(tab.id, terminalPaneId) : undefined}

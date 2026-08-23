@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DndContext } from "@dnd-kit/core";
 import { useQuickCommandsStore } from "@/stores";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import TabBar from "./TabBar";
 import type { QuickCommand, Tab } from "@/types";
 
@@ -83,8 +84,9 @@ function renderTabBar({
   onAddSsh?: () => void;
 } = {}) {
   return render(
-    <DndContext>
-      <TabBar
+    <TooltipProvider>
+      <DndContext>
+        <TabBar
         paneId="pane-1"
         tabs={tabs}
         activeId={activeId}
@@ -115,8 +117,9 @@ function renderTabBar({
         onCloneTab={onCloneTab}
         onToggleFullscreen={onToggleFullscreen}
         isPaneFullscreen={isPaneFullscreen}
-      />
-    </DndContext>
+        />
+      </DndContext>
+    </TooltipProvider>
   );
 }
 
@@ -141,6 +144,83 @@ describe("TabBar", () => {
     await user.click(await screen.findByRole("menuitem", { name: i18n.t("panes:newSshTab") }));
 
     expect(onAddSsh).toHaveBeenCalledOnce();
+  });
+
+  it("shows the managed provider from the active terminal leaf without changing the tab title", async () => {
+    const user = userEvent.setup();
+    const tab = makeTab("tab-1", "Alpha");
+    tab.terminalRootPane = {
+      type: "split",
+      id: "split-1",
+      direction: "horizontal",
+      sizes: [50, 50],
+      children: [
+        {
+          type: "leaf",
+          id: "leaf-inactive",
+          sessionId: "session-inactive",
+          resolvedProviderId: "provider-inactive",
+          resolvedProviderName: "Inactive Provider",
+          providerResolutionKnown: true,
+        },
+        {
+          type: "leaf",
+          id: "leaf-active",
+          sessionId: "session-active",
+          resolvedProviderId: "provider-active",
+          resolvedProviderName: "Anthropic Team",
+          providerResolutionKnown: true,
+        },
+      ],
+    };
+    tab.activeTerminalPaneId = "leaf-active";
+
+    renderTabBar({ tabs: [tab] });
+
+    const badge = screen.getByTestId("terminal-provider-badge-tab-1");
+    expect(badge).toHaveTextContent("Anthropic Team");
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(tab.title).toBe("Alpha");
+    expect(screen.queryByText("Inactive Provider")).not.toBeInTheDocument();
+
+    await user.hover(badge);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      i18n.t("panes:terminalProviderTooltip", { provider: "Anthropic Team" }),
+    );
+  });
+
+  it("shows a system-default badge when native provider resolution is known", async () => {
+    const user = userEvent.setup();
+    const tab = makeTab("tab-1", "Alpha");
+    if (tab.terminalRootPane?.type === "leaf") {
+      tab.terminalRootPane.providerResolutionKnown = true;
+    }
+
+    renderTabBar({ tabs: [tab] });
+
+    const badge = screen.getByTestId("terminal-provider-badge-tab-1");
+    expect(badge).toHaveTextContent(i18n.t("panes:terminalProviderSystemDefault"));
+
+    await user.hover(badge);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      i18n.t("panes:terminalProviderSystemDefaultTooltip"),
+    );
+  });
+
+  it("does not show a provider badge when provider resolution is unknown", () => {
+    const unknownTab = makeTab("tab-1", "Unknown");
+    if (unknownTab.terminalRootPane?.type === "leaf") {
+      unknownTab.terminalRootPane.resolvedProviderId = "provider-stale";
+      unknownTab.terminalRootPane.resolvedProviderName = "Stale Provider";
+      unknownTab.terminalRootPane.providerResolutionKnown = false;
+    }
+    const missingTab = makeTab("tab-2", "Missing");
+
+    renderTabBar({ tabs: [unknownTab, missingTab] });
+
+    expect(screen.queryByTestId("terminal-provider-badge-tab-1")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("terminal-provider-badge-tab-2")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stale Provider")).not.toBeInTheDocument();
   });
 
   it("右键重命名后应进入编辑态并提交新标题", async () => {

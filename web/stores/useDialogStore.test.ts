@@ -19,6 +19,8 @@ describe("useDialogStore", () => {
       todoScope: "",
       todoScopeRef: "",
       aiPanelOpen: false,
+      providerLaunchOpen: false,
+      providerLaunchContext: null,
     });
   });
 
@@ -37,6 +39,8 @@ describe("useDialogStore", () => {
       expect(state.todoScope).toBe("");
       expect(state.todoScopeRef).toBe("");
       expect(state.aiPanelOpen).toBe(false);
+      expect(state.providerLaunchOpen).toBe(false);
+      expect(state.providerLaunchContext).toBeNull();
     });
   });
 
@@ -181,6 +185,20 @@ describe("useDialogStore", () => {
       const state = useDialogStore.getState();
       expect(state.launcherOpen).toBe(false);
       expect(state.launcherContext).toBeNull();
+    });
+  });
+
+  describe("Provider launch dialog", () => {
+    it("保存工作空间和项目上下文，并在关闭时清理", () => {
+      useDialogStore.getState().openProviderLaunch({ workspaceId: "ws-1", projectId: "project-1" });
+      expect(useDialogStore.getState()).toMatchObject({
+        providerLaunchOpen: true,
+        providerLaunchContext: { workspaceId: "ws-1", projectId: "project-1" },
+      });
+
+      useDialogStore.getState().closeProviderLaunch();
+      expect(useDialogStore.getState().providerLaunchOpen).toBe(false);
+      expect(useDialogStore.getState().providerLaunchContext).toBeNull();
     });
   });
 

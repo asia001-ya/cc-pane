@@ -1,7 +1,7 @@
 import { memo, Suspense, useCallback, type ReactNode } from "react";
 import { ExternalLink, Undo2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Tab } from "@/types";
+import type { CreateSessionOutcome, Tab } from "@/types";
 import { usePanesStore } from "@/stores";
 import { markTabReclaimed } from "@/services";
 import { lazyWithRetry } from "@/lib/lazyRetry";
@@ -23,7 +23,7 @@ interface TabContentRendererProps {
   showTerminalStatusBar?: boolean;
   paneId: string;
   isPoppedOut?: boolean;
-  onSessionCreated: (sessionId: string, terminalPaneId?: string) => void;
+  onSessionCreated: (outcome: CreateSessionOutcome, terminalPaneId?: string) => void;
   onSessionExited?: (exitCode: number, terminalPaneId?: string) => void;
   onTerminalRef: (terminalPaneId: string, ref: TerminalViewHandle | null) => void;
   onReconnect?: (terminalPaneId: string) => Promise<string | null>;

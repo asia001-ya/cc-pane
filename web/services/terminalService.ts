@@ -8,6 +8,7 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { recordTerminalInputActivity } from "./terminalInputActivity";
+import { normalizeCreateSessionOutcome } from "./terminalSessionOutcome";
 import type {
   CreateSessionRequest,
   ResizeRequest,
@@ -475,24 +476,20 @@ export const terminalService = {
   cancelLaunch: cancelTerminalLaunch,
 
   /** 创建终端会话 */
-  async createSession(request: CreateSessionRequest | null | undefined): Promise<string> {
+  async createSession(request: CreateSessionRequest | null | undefined) {
     assertCreateSessionRequest(request);
     const compactRequest = compactCreateSessionRequest(request);
     const task = (async () => {
       await waitForTerminalRestoreBarrier();
-      return invokeOrApi<string>(
-        "create_terminal_session",
-        { request: compactRequest },
-        async () => {
-          const response = await apiJson<{ sessionId: string; resolvedModelId?: string | null }>(
-            "/api/sessions",
-            "POST",
-            compactRequest,
+      const response = await invokeOrApi<import("@/types").CreateSessionOutcome | string>(
+        "create_terminal_session", { request: compactRequest }, async () => {
+          const response = await apiJson<import("@/types").CreateSessionOutcome>(
+            "/api/sessions", "POST", compactRequest,
           );
           ensureWebSocket(response.sessionId);
-          return response.sessionId;
-        },
-      );
+          return response;
+        });
+      return normalizeCreateSessionOutcome(response);
     })();
     return withTerminalLaunchDeadline(task, request.launchId);
   },

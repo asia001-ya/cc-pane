@@ -18,6 +18,11 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
+const navigateToSettingsMock = vi.fn();
+vi.mock("@/components/settings/settingsNavigation", () => ({
+  navigateToSettings: (...args: unknown[]) => navigateToSettingsMock(...args),
+}));
+
 const mockInvoke = invoke as ReturnType<typeof vi.fn>;
 
 function setup(providers: Provider[]) {
@@ -154,6 +159,35 @@ describe("ProvidersView", () => {
         cliTool: "claude",
       }),
     );
+  });
+
+  // 窄栏只做「列表 + 设默认 + 删除」，新增走设置面板的完整表单（一份表单实现，
+  // 避免两处字段漂移）。入口必须常驻 header，不能只在空态出现。
+  it("routes the header add action to the provider settings pane", async () => {
+    setup([createTestProvider({ providerType: "anthropic", name: "Claude Main" })]);
+    render(<ProvidersView />);
+
+    await screen.findByText("Claude Main");
+    fireEvent.click(screen.getByTitle(/Add Provider|新增供应商/i));
+
+    await waitFor(() => expect(navigateToSettingsMock).toHaveBeenCalledWith({ paneId: "provider" }));
+  });
+
+  it("offers an add action in the empty placeholder too", async () => {
+    setup([]);
+    render(<ProvidersView />);
+
+    // header 的 + 按钮与空态 CTA 同时存在（两个入口都要有），故按内容区分：
+    // 空态 CTA 带可见文案，header 那个只有 title + 图标。
+    const actions = await screen.findAllByRole("button", { name: /Add Provider|新增供应商/i });
+    expect(actions).toHaveLength(2);
+    const emptyStateAction = actions.find((button) => button.textContent?.trim());
+    expect(emptyStateAction).toBeDefined();
+
+    const user = userEvent.setup();
+    await user.click(emptyStateAction!);
+
+    expect(navigateToSettingsMock).toHaveBeenCalledWith({ paneId: "provider" });
   });
 
   it("calls remove_provider when clicking the delete button", async () => {

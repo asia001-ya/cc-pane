@@ -410,7 +410,10 @@ describe("usePanesStore layouts", () => {
       state.layouts.push(makeLayout("layout-hidden", "隐藏", tab));
     });
 
-    usePanesStore.getState().updateTabSession("ignored", "hidden-tab", "session-new");
+    usePanesStore.getState().updateTabSession("ignored", "hidden-tab", {
+      sessionId: "session-new",
+      providerResolutionKnown: false,
+    });
     usePanesStore.getState().clearRestoring("ignored", "hidden-tab", leaf.id);
 
     const hiddenTab = panel(hiddenLayout().rootPane).tabs[0];
@@ -427,6 +430,9 @@ describe("usePanesStore layouts", () => {
     leaf.sessionId = null;
     leaf.restoring = true;
     leaf.savedSessionId = "daemon-live";
+    leaf.resolvedProviderId = "stale-provider";
+    leaf.resolvedProviderName = "Stale Provider";
+    leaf.providerResolutionKnown = true;
     tab.sessionId = null;
     tab.restoring = true;
     tab.savedSessionId = "daemon-live";
@@ -448,6 +454,9 @@ describe("usePanesStore layouts", () => {
     expect(hiddenTab.sessionId).toBe("daemon-live");
     expect(hiddenLeaf.restoring).toBe(false);
     expect(hiddenLeaf.savedSessionId).toBeUndefined();
+    expect(hiddenLeaf.resolvedProviderId).toBeUndefined();
+    expect(hiddenLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in hiddenLeaf).toBe(false);
   });
 
   it("restoreLiveDaemonSessions 恢复非 active terminal pane 时不误切 tab 级 session", () => {
@@ -480,6 +489,31 @@ describe("usePanesStore layouts", () => {
     expect(hiddenLeft.sessionId).toBe("session-left");
     expect(hiddenTab.sessionId).toBe(left.sessionId);
     expect(hiddenTab.activeTerminalPaneId).toBe(left.id);
+  });
+
+  it("attachSessionToAnchor 会清理被认领 leaf 的旧 Provider runtime 身份", () => {
+    const tab = makeTerminalTab("adopted-provider-tab");
+    const leaf = tab.terminalRootPane as TerminalPaneLeaf;
+    leaf.resolvedProviderId = "stale-provider";
+    leaf.resolvedProviderName = "Stale Provider";
+    leaf.providerResolutionKnown = true;
+    usePanesStore.setState((state) => {
+      state.layouts.push(makeLayout("layout-hidden", "隐藏", tab));
+    });
+
+    const attached = usePanesStore.getState().attachSessionToAnchor({
+      sessionId: "adopted-session",
+      layoutId: "layout-hidden",
+      tabId: tab.id,
+      terminalPaneId: leaf.id,
+      expectedProjectPath: tab.projectPath,
+    });
+
+    const adoptedLeaf = panel(hiddenLayout().rootPane).tabs[0].terminalRootPane as TerminalPaneLeaf;
+    expect(attached).toBe(true);
+    expect(adoptedLeaf.resolvedProviderId).toBeUndefined();
+    expect(adoptedLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in adoptedLeaf).toBe(false);
   });
 
   it("setTabDisconnected、reconnectTab、setTabDirty 能回写隐藏布局", async () => {
@@ -676,6 +710,45 @@ describe("usePanesStore layouts", () => {
     expect(tabs[tabs.length - 1]?.projectPath).toBe("/tmp/snapshot");
   });
 
+  it("快照导出不持久化 resolved provider 运行时字段，且不修改活树", () => {
+    const pane = panel(usePanesStore.getState().rootPane);
+    const tab = createTab({
+      projectId: "provider-runtime",
+      projectPath: "/tmp/provider-runtime",
+      sessionId: "session-provider-runtime",
+    });
+    pane.tabs.push(tab);
+    pane.activeTabId = tab.id;
+    const sourceLeaf = tab.terminalRootPane as TerminalPaneLeaf;
+    sourceLeaf.resolvedProviderId = "provider-1";
+    sourceLeaf.resolvedProviderName = "Provider One";
+    sourceLeaf.providerResolutionKnown = true;
+
+    const payload = usePanesStore.getState().exportLayoutSnapshotPayload();
+    const exportedTab = panel(payload.layouts[0].rootPane).tabs.find(
+      (item) => item.id === tab.id,
+    )!;
+    const exportedLeaf = exportedTab.terminalRootPane as TerminalPaneLeaf;
+
+    expect(exportedLeaf.resolvedProviderId).toBeUndefined();
+    expect(exportedLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in exportedLeaf).toBe(false);
+    expect(sourceLeaf.resolvedProviderId).toBe("provider-1");
+    expect(sourceLeaf.resolvedProviderName).toBe("Provider One");
+    expect(sourceLeaf.providerResolutionKnown).toBe(true);
+
+    const persisted = usePanesStore.persist.getOptions().partialize?.(usePanesStore.getState()) as {
+      layouts: LayoutEntry[];
+    };
+    const persistedLeaf = panel(persisted.layouts[0].rootPane).tabs.find(
+      (item) => item.id === tab.id,
+    )!.terminalRootPane as TerminalPaneLeaf;
+    expect(persistedLeaf.resolvedProviderId).toBeUndefined();
+    expect(persistedLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in persistedLeaf).toBe(false);
+    expect(JSON.stringify(persisted)).not.toContain("providerResolutionKnown");
+  });
+
   it("applyLayoutSnapshotPayload 导入后把 live session 标记为待恢复", () => {
     const rootPane = createPanel(makeTerminalTab("remote-tab", "session-remote"));
     const applied = usePanesStore.getState().applyLayoutSnapshotPayload({
@@ -697,6 +770,36 @@ describe("usePanesStore layouts", () => {
     expect(leaf.sessionId).toBeNull();
     expect(leaf.savedSessionId).toBe("session-remote");
     expect(leaf.restoring).toBe(true);
+  });
+
+  it("applyLayoutSnapshotPayload 导入时丢弃 persisted provider runtime 字段", () => {
+    const tab = makeTerminalTab("provider-restore-tab", "session-provider-restore");
+    const inputLeaf = tab.terminalRootPane as TerminalPaneLeaf;
+    inputLeaf.resolvedProviderId = "provider-2";
+    inputLeaf.resolvedProviderName = "Provider Two";
+    inputLeaf.providerResolutionKnown = true;
+    const rootPane = createPanel(tab);
+
+    expect(usePanesStore.getState().applyLayoutSnapshotPayload({
+      schemaVersion: 2,
+      layouts: [{
+        id: "provider-restore-layout",
+        name: "Provider restore",
+        kind: "normal",
+        rootPane,
+        activePaneId: rootPane.id,
+      }],
+      currentLayoutId: "provider-restore-layout",
+    })).toBe(true);
+
+    const restoredLeaf = panel(usePanesStore.getState().rootPane).tabs[0]
+      .terminalRootPane as TerminalPaneLeaf;
+    expect(restoredLeaf.sessionId).toBeNull();
+    expect(restoredLeaf.savedSessionId).toBe("session-provider-restore");
+    expect(restoredLeaf.restoring).toBe(true);
+    expect(restoredLeaf.resolvedProviderId).toBeUndefined();
+    expect(restoredLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in restoredLeaf).toBe(false);
   });
 
   it("applyLayoutSnapshotPayload 接受 v1/v2，拒绝未知的更高版本", () => {
@@ -988,6 +1091,37 @@ describe("usePanesStore layouts", () => {
     expect(restoredLeaf.restoring).toBe(true);
   });
 
+  it("persist merge 恢复时不保留 provider runtime 字段", () => {
+    const currentState = usePanesStore.getState();
+    const tab = makeTerminalTab("persisted-provider-tab", "persisted-provider-session");
+    const inputLeaf = tab.terminalRootPane as TerminalPaneLeaf;
+    inputLeaf.resolvedProviderId = "provider-3";
+    inputLeaf.resolvedProviderName = "Provider Three";
+    inputLeaf.providerResolutionKnown = true;
+    const rootPane = createPanel(tab);
+
+    const restored = usePanesStore.persist.getOptions().merge?.(
+      {
+        layouts: [{
+          id: "persisted-provider",
+          name: "Provider persisted",
+          rootPane,
+          activePaneId: rootPane.id,
+        }],
+        currentLayoutId: "persisted-provider",
+      },
+      currentState,
+    ) as typeof currentState;
+    const restoredLeaf = panel(restored.rootPane).tabs[0].terminalRootPane as TerminalPaneLeaf;
+
+    expect(restoredLeaf.sessionId).toBeNull();
+    expect(restoredLeaf.savedSessionId).toBe("persisted-provider-session");
+    expect(restoredLeaf.restoring).toBe(true);
+    expect(restoredLeaf.resolvedProviderId).toBeUndefined();
+    expect(restoredLeaf.resolvedProviderName).toBeUndefined();
+    expect("providerResolutionKnown" in restoredLeaf).toBe(false);
+  });
+
   it("当前布局回写 action 修改工作副本而不是隐藏 layout 树", () => {
     const tab = createTab({ projectId: "current", projectPath: "/tmp/current" });
     usePanesStore.setState((state) => {
@@ -998,7 +1132,10 @@ describe("usePanesStore layouts", () => {
       state.layouts[0].activePaneId = state.layouts[0].rootPane.id;
     });
 
-    usePanesStore.getState().updateTabSession("ignored", tab.id, "session-current");
+    usePanesStore.getState().updateTabSession("ignored", tab.id, {
+      sessionId: "session-current",
+      providerResolutionKnown: false,
+    });
 
     expect(panel(usePanesStore.getState().rootPane).tabs[0].sessionId).toBe("session-current");
     expect(panel(usePanesStore.getState().layouts[0].rootPane).tabs[0].id).toBe("stale-current");

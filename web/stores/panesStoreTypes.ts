@@ -11,6 +11,7 @@ import type {
   SplitDirection,
   SshConnectionInfo,
   Tab,
+  CreateSessionOutcome,
   TerminalPaneNode,
   TerminalRestoreBlockedReason,
   TerminalStatusInfo,
@@ -27,6 +28,9 @@ export interface CreateTabOptions {
   /** One-shot identity already used when the caller created the PTY before opening the tab. */
   launchId?: string;
   sessionId?: string;
+  resolvedProviderId?: string | null;
+  resolvedProviderName?: string | null;
+  providerResolutionKnown?: boolean;
   resumeId?: string;
   workspaceName?: string;
   providerId?: string;
@@ -249,7 +253,7 @@ export interface PanesState extends BrowserTabActions {
   updateTabSession: (
     paneId: string,
     tabId: string,
-    sessionId: string,
+    outcome: CreateSessionOutcome,
     terminalPaneId?: string,
   ) => void;
   /** Persist the launch identity that will be used for the next PTY creation. */

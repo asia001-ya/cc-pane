@@ -59,9 +59,9 @@ describe("ActivityBar", () => {
   it("渲染主视图图标集合（含 Home 与 设置）以及 LayoutBar 桩", () => {
     const { container } = renderBar();
     expect(screen.getByTestId("layout-bar-stub")).toBeInTheDocument();
-    // Home + explorer/ssh + todo + settings = 5 按钮
+    // Home + explorer/ssh + todo + providers + settings = 6 按钮
     //（files 与 sessions 图标已移除：Explorer 侧栏自带 文件 / 最近启动 tab）
-    expect(container.querySelectorAll("button")).toHaveLength(5);
+    expect(container.querySelectorAll("button")).toHaveLength(6);
   });
 
   it("不再有 sessions 竖排入口：explorer 之后紧跟 ssh（最近启动已迁至 Explorer 顶部 tab）", async () => {
@@ -88,8 +88,7 @@ describe("ActivityBar", () => {
   it("点击 Todo 图标进入视图，再次点击折叠任务侧栏", async () => {
     const user = userEvent.setup();
     const { container } = renderBar();
-    const buttons = container.querySelectorAll("button");
-    const todoBtn = buttons[buttons.length - 2];
+    const todoBtn = container.querySelector('[data-module-id="todo"] button') as HTMLButtonElement;
     await user.click(todoBtn);
     expect(useActivityBarStore.getState().appViewMode).toBe("todo");
     expect(useActivityBarStore.getState().sidebarVisible).toBe(true);
@@ -97,6 +96,22 @@ describe("ActivityBar", () => {
     await user.click(todoBtn);
     expect(useActivityBarStore.getState().appViewMode).toBe("todo");
     expect(useActivityBarStore.getState().sidebarVisible).toBe(false);
+  });
+
+  it("点击 Providers 图标打开供应商侧栏", async () => {
+    const user = userEvent.setup();
+    const { container } = renderBar();
+    const providersBtn = container.querySelector(
+      '[data-module-id="providers"] button',
+    ) as HTMLButtonElement;
+
+    await user.click(providersBtn);
+
+    expect(useActivityBarStore.getState()).toMatchObject({
+      activeView: "providers",
+      appViewMode: "panes",
+      sidebarVisible: true,
+    });
   });
 
   it("点击底部设置按钮打开设置对话框", async () => {

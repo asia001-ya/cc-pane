@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Zap, Wrench, ArrowLeft, ArrowRight, Keyboard } from "lucide-react";
+import { Zap, Wrench, ArrowLeft, ArrowRight, Keyboard, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useUnsavedChangesGuard } from "@/hooks/useUnsavedChangesGuard";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -365,6 +365,8 @@ export default function ProvidersPanel({ compact, view: fixedTopView, onDirtyCha
 
   // ── List view (default) ──
   // 统一单行 header：segmented 子页切换 + CLI chips + 页面级动作，两个子页共用（data-settings-section 供设置搜索定位）
+  // 凭证页的「新增供应商」必须常驻 header：此前它只作为空态 CTA 存在，加完第一个
+  // provider 后空态整块消失、入口一起消失，每个 CLI 因此卡死在 1 个供应商。
   const header = (
     <ProviderPagesHeader
       topView={activeTopView}
@@ -372,6 +374,14 @@ export default function ProvidersPanel({ compact, view: fixedTopView, onDirtyCha
       activeTab={activeTab}
       onTabChange={handleTabChange}
       counts={activeTopView === "providers" ? providerCounts : profileCounts}
+      actions={
+        activeTopView === "providers" ? (
+          <Button variant="outline" size="sm" onClick={() => setView("preset_pick")}>
+            <Plus size={14} />
+            {t("addProvider")}
+          </Button>
+        ) : undefined
+      }
       compact={compact}
       showTopViewTabs={!fixedTopView}
     />

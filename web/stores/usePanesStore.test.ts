@@ -382,7 +382,10 @@ describe("usePanesStore", () => {
 
       tab = ((usePanesStore.getState().rootPane as Panel).tabs[1]) as Tab;
       const activeTerminalPaneId = tab.activeTerminalPaneId!;
-      usePanesStore.getState().updateTabSession(paneId, tab.id, "session-subpane", activeTerminalPaneId);
+      usePanesStore.getState().updateTabSession(paneId, tab.id, {
+        sessionId: "session-subpane",
+        providerResolutionKnown: false,
+      }, activeTerminalPaneId);
 
       const updatedTab = ((usePanesStore.getState().rootPane as Panel).tabs[1]) as Tab;
       expect(updatedTab.sessionId).toBe("session-subpane");
@@ -573,7 +576,10 @@ describe("usePanesStore", () => {
       const paneId = usePanesStore.getState().rootPane.id;
       const tabId = (usePanesStore.getState().rootPane as Panel).tabs[0].id;
 
-      usePanesStore.getState().updateTabSession(paneId, tabId, "session-123");
+      usePanesStore.getState().updateTabSession(paneId, tabId, {
+        sessionId: "session-123",
+        providerResolutionKnown: false,
+      });
 
       const tab = (usePanesStore.getState().rootPane as Panel).tabs[0];
       expect(tab.sessionId).toBe("session-123");

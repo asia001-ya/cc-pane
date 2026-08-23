@@ -71,6 +71,15 @@ fn create_session_outcome(
         session_id,
         reused_existing,
         resolved_model_id: provider_plan.model_id.clone(),
+        resolved_provider_id: provider_plan
+            .provider
+            .as_ref()
+            .map(|provider| provider.id.clone()),
+        resolved_provider_name: provider_plan
+            .provider
+            .as_ref()
+            .map(|provider| provider.name.clone()),
+        provider_resolution_known: true,
     }
 }
 
@@ -4032,6 +4041,31 @@ impl TerminalService {
         }
     }
 
+    /// Build the SSH Codex command with a remote capability probe.
+    ///
+    /// The SSH runtime cannot inspect the remote Codex binary from the host,
+    /// so probing must happen in the same remote shell that starts Codex. The
+    /// fallback deliberately keeps the existing command intact for older
+    /// Codex versions (or hosts without `grep`).
+    fn ssh_codex_remote_command(yolo_mode: bool, provider_args: &[String]) -> String {
+        let base = Self::ssh_remote_cli_command(CliTool::Codex, yolo_mode);
+        let base_args = base.strip_prefix("codex").unwrap_or_default();
+        let mut inline = format!("codex --no-alt-screen{base_args}");
+        let mut fallback = base.to_string();
+        for arg in provider_args {
+            let escaped = Self::shell_escape(arg);
+            inline.push(' ');
+            inline.push_str(&escaped);
+            fallback.push(' ');
+            fallback.push_str(&escaped);
+        }
+        // Keep the probe silent and use exec in both branches so PTY signals,
+        // exit status, and process ownership continue to behave as before.
+        format!(
+            "if codex --help 2>/dev/null | grep -Fq -- '--no-alt-screen'; then exec {inline}; else exec {fallback}; fi"
+        )
+    }
+
     fn build_ssh_remote_command(
         ssh: &SshConnectionInfo,
         cli_tool: CliTool,
@@ -4066,11 +4100,16 @@ impl TerminalService {
             let escaped_path = Self::shell_escape(&ssh.remote_path);
             remote_parts.push(format!("cd {}", escaped_path));
         }
-        let mut remote_cli = Self::ssh_remote_cli_command(cli_tool, yolo_mode).to_string();
-        for arg in codex_provider_args {
-            remote_cli.push(' ');
-            remote_cli.push_str(&Self::shell_escape(&arg));
-        }
+        let remote_cli = if cli_tool == CliTool::Codex {
+            Self::ssh_codex_remote_command(yolo_mode, &codex_provider_args)
+        } else {
+            let mut command = Self::ssh_remote_cli_command(cli_tool, yolo_mode).to_string();
+            for arg in codex_provider_args {
+                command.push(' ');
+                command.push_str(&Self::shell_escape(&arg));
+            }
+            command
+        };
         remote_parts.push(remote_cli);
         remote_parts.join(" && ")
     }
@@ -4479,6 +4518,41 @@ mod tests {
             outcome.resolved_model_id.as_deref(),
             Some("provider-default")
         );
+        assert!(outcome.provider_resolution_known);
+        assert_eq!(
+            outcome.resolved_provider_id.as_deref(),
+            Some("anthropic-proxy")
+        );
+        assert_eq!(
+            outcome.resolved_provider_name.as_deref(),
+            Some("Anthropic Proxy")
+        );
+    }
+
+    #[test]
+    fn create_session_outcome_marks_native_provider_resolution_as_known() {
+        let provider_plan = resolve_provider_plan(
+            ProviderResolutionInput {
+                cli_tool: CliTool::Claude,
+                selection: LaunchProviderSelection::None,
+                requested_provider_id: None,
+                requested_model_id: None,
+                profile_provider_id: None,
+                profile_model_id: None,
+                workspace_provider_id: None,
+                default_provider_id: None,
+                adapter_options: None,
+            },
+            &[],
+            &CliToolRegistry::with_builtin_adapters(),
+        )
+        .expect("resolve native provider plan");
+
+        let outcome = create_session_outcome("session-native".to_string(), false, &provider_plan);
+
+        assert!(outcome.provider_resolution_known);
+        assert_eq!(outcome.resolved_provider_id, None);
+        assert_eq!(outcome.resolved_provider_name, None);
     }
 
     #[test]
@@ -4519,6 +4593,32 @@ mod tests {
             TerminalService::ssh_remote_cli_command(CliTool::Grok, true),
             "grok --always-approve"
         );
+    }
+
+    #[test]
+    fn ssh_codex_remote_command_probes_inline_mode_and_preserves_fallback() {
+        let command = TerminalService::ssh_codex_remote_command(
+            false,
+            &["-c".to_string(), "model=fast mode".to_string()],
+        );
+
+        assert!(command.starts_with(
+            "if codex --help 2>/dev/null | grep -Fq -- '--no-alt-screen'; then exec codex --no-alt-screen"
+        ));
+        assert!(
+            command.contains("then exec codex --no-alt-screen --full-auto '-c' 'model=fast mode';")
+        );
+        assert!(command.contains("else exec codex --full-auto '-c' 'model=fast mode'; fi"));
+    }
+
+    #[test]
+    fn ssh_codex_remote_command_keeps_yolo_semantics_in_both_branches() {
+        let command = TerminalService::ssh_codex_remote_command(true, &[]);
+
+        assert!(command.contains(
+            "then exec codex --no-alt-screen --dangerously-bypass-approvals-and-sandbox;"
+        ));
+        assert!(command.contains("else exec codex --dangerously-bypass-approvals-and-sandbox; fi"));
     }
 
     #[test]

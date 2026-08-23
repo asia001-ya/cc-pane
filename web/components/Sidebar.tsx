@@ -1,6 +1,11 @@
 import { useEffect, useCallback, useRef, useState } from "react";
 import { isTauriRuntime, waitForTauri } from "@/utils";
-import { useWorkspacesStore, useProvidersStore, useSshMachinesStore } from "@/stores";
+import {
+  useProvidersStore,
+  useSshMachinesStore,
+  useWallpaperStore,
+  useWorkspacesStore,
+} from "@/stores";
 import type { ActivityView } from "@/stores/useActivityBarStore";
 import { historyService } from "@/services";
 import ExplorerView from "@/components/sidebar/ExplorerView";
@@ -9,6 +14,7 @@ import SessionsView from "@/components/sidebar/SessionsView";
 import OrchestratorView from "@/components/sidebar/OrchestratorView";
 import FileBrowserView from "@/components/sidebar/FileBrowserView";
 import SshMachinesView from "@/components/sidebar/SshMachinesView";
+import ProvidersView from "@/components/sidebar/ProvidersView";
 import { setDragging } from "@/stores/splitDragState";
 import {
   clampSidebarWidth,
@@ -34,6 +40,7 @@ export default function Sidebar({
   const loadWorkspaces = useWorkspacesStore((s) => s.load);
   const loadProviders = useProvidersStore((s) => s.loadProviders);
   const loadSshMachines = useSshMachinesStore((s) => s.load);
+  const wallpaperActive = useWallpaperStore((s) => s.resolved !== null && s.assetUrl !== null);
 
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth);
   const sidebarRef = useRef<HTMLDivElement>(null);
@@ -95,8 +102,8 @@ export default function Sidebar({
         height: "100%",
         background: "var(--app-sidebar-bg)",
         borderRight: "1px solid var(--app-border)",
-        backdropFilter: `blur(var(--app-glass-blur))`,
-        WebkitBackdropFilter: `blur(var(--app-glass-blur))`,
+        backdropFilter: wallpaperActive ? "blur(var(--app-glass-blur))" : "none",
+        WebkitBackdropFilter: wallpaperActive ? "blur(var(--app-glass-blur))" : "none",
         WebkitAppRegion: "no-drag",
       } as React.CSSProperties}
     >
@@ -123,6 +130,7 @@ export default function Sidebar({
         {activeView === "orchestration" && (
           <OrchestratorView onOpenTerminal={onOpenTerminal} />
         )}
+        {activeView === "providers" && <ProvidersView />}
       </div>
 
       <WorkspaceEnvironmentPanel />

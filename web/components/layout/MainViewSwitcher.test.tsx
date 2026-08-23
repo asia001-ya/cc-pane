@@ -37,9 +37,6 @@ vi.mock("@/components/selfchat", () => ({
 vi.mock("@/components/home", () => ({
   HomeDashboard: () => <div data-testid="home-dashboard" />,
 }));
-vi.mock("@/components/providers", () => ({
-  ProvidersPanel: () => <div data-testid="providers-panel" />,
-}));
 vi.mock("@/components/orchestration/OrchestrationOverlay", () => ({
   default: () => <div data-testid="orchestration-overlay" />,
 }));
@@ -143,19 +140,14 @@ describe("MainViewSwitcher 覆盖全部 appViewMode", () => {
 
     const todoSidebar = screen.getByTestId("todo-sidebar");
     expect(todoSidebar.parentElement?.parentElement).toBe(transition);
-    expect(transition).toHaveStyle({ gridTemplateColumns: "1fr" });
+    expect(transition).toHaveStyle({ width: "auto" });
+    expect((transition as HTMLElement).style.gridTemplateColumns).toBe("");
   });
 
   it("selfchat → SelfChatManager 全屏", () => {
     setMode("selfchat");
     render(<MainViewSwitcher onOpenTerminal={() => {}} />);
     expect(screen.getByTestId("selfchat-manager")).toBeVisible();
-  });
-
-  it("providers → ProvidersPanel 全屏", () => {
-    setMode("providers");
-    render(<MainViewSwitcher onOpenTerminal={() => {}} />);
-    expect(screen.getByTestId("providers-panel")).toBeVisible();
   });
 
   it("files → Sidebar + FileEditorPanel 组合", () => {

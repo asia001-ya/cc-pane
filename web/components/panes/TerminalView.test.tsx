@@ -34,6 +34,7 @@ const MockXterm = vi.hoisted(() => class MockXterm {
   element: HTMLElement | null = null;
   textarea: HTMLTextAreaElement | null = null;
   buffer = {
+    hasScrollback: true,
     active: {
       type: "normal",
       cursorX: 0,
@@ -53,6 +54,9 @@ const MockXterm = vi.hoisted(() => class MockXterm {
   writtenLines: string[] = [];
   writtenData: string[] = [];
   writeEvents: string[] = [];
+  nativeScrollEvents: number[] = [];
+  // xterm 自己解析出的 DEC 私有模式（focus reporting 的唯一权威值）。
+  modes = { sendFocusMode: false };
   dataHandler: ((data: string) => void) | null = null;
   keyEventHandler: ((event: KeyboardEvent) => boolean) | null = null;
   linkProvider: unknown = null;
@@ -70,6 +74,15 @@ const MockXterm = vi.hoisted(() => class MockXterm {
     this.element = document.createElement("div");
     this.textarea = document.createElement("textarea");
     this.element.appendChild(this.textarea);
+    this.element.addEventListener("wheel", (event) => {
+      if (this.buffer.hasScrollback) {
+        this.nativeScrollEvents.push(event.deltaY);
+        return;
+      }
+      if (event.deltaY === 0) return;
+      event.preventDefault();
+      this.dataHandler?.(event.deltaY < 0 ? "\x1b[A" : "\x1b[B");
+    }, { passive: false });
     host.appendChild(this.element);
   }
 
@@ -309,7 +322,10 @@ describe("TerminalView", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     MockXterm.instances = [];
-    createSession.mockResolvedValue("new-session-1" as never);
+    createSession.mockResolvedValue({
+      sessionId: "new-session-1",
+      providerResolutionKnown: false,
+    });
     usePanesStore.setState({
       canCreateTerminalSession: () => true,
       updateTerminalLaunchId: vi.fn(),
@@ -349,7 +365,10 @@ describe("TerminalView", () => {
       createdLaunchId,
     );
 
-    await waitFor(() => expect(onSessionCreated).toHaveBeenCalledWith("new-session-1"));
+    await waitFor(() => expect(onSessionCreated).toHaveBeenCalledWith({
+      sessionId: "new-session-1",
+      providerResolutionKnown: false,
+    }));
     expect(registerOutput).toHaveBeenCalledWith("new-session-1", expect.any(Function));
     expect(registerExit).toHaveBeenCalledWith("new-session-1", expect.any(Function));
     // 新建会话不回放快照
@@ -586,7 +605,10 @@ describe("TerminalView", () => {
     await waitFor(() =>
       expect(registerOutput).toHaveBeenCalledWith("background-session", expect.any(Function)),
     );
-    expect(onSessionCreated).toHaveBeenCalledWith("background-session");
+    expect(onSessionCreated).toHaveBeenCalledWith({
+      sessionId: "background-session",
+      providerResolutionKnown: false,
+    });
     expect(createSession).not.toHaveBeenCalled();
   });
 
@@ -609,7 +631,10 @@ describe("TerminalView", () => {
     view.rerender(<TerminalView {...initialProps} layoutActive />);
 
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
-    expect(onSessionCreated).toHaveBeenCalledWith("new-session-1");
+    expect(onSessionCreated).toHaveBeenCalledWith({
+      sessionId: "new-session-1",
+      providerResolutionKnown: false,
+    });
   });
 
   it("finishes a queued restore after its layout becomes hidden again", async () => {
@@ -644,7 +669,10 @@ describe("TerminalView", () => {
       await Promise.all(blockers);
 
       await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
-      expect(onSessionCreated).toHaveBeenCalledWith("new-session-1");
+      expect(onSessionCreated).toHaveBeenCalledWith({
+        sessionId: "new-session-1",
+        providerResolutionKnown: false,
+      });
     } finally {
       act(() => releaseBlockers.forEach((release) => release()));
       await Promise.all(blockers);
@@ -685,7 +713,7 @@ describe("TerminalView", () => {
   });
 
   it("kills an in-flight duplicate restore PTY when the leaf is adopted before create returns", async () => {
-    const created = deferred<string>();
+    const created = deferred<Awaited<ReturnType<typeof terminalService.createSession>>>();
     const onSessionCreated = vi.fn();
     const canCreateTerminalSession = vi.fn()
       .mockReturnValueOnce(true)
@@ -700,7 +728,7 @@ describe("TerminalView", () => {
     });
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
 
-    created.resolve("duplicate-session");
+    created.resolve({ sessionId: "duplicate-session", providerResolutionKnown: false });
 
     await waitFor(() => expect(killSession).toHaveBeenCalledWith("duplicate-session"));
     expect(onSessionCreated).not.toHaveBeenCalled();
@@ -708,7 +736,7 @@ describe("TerminalView", () => {
   });
 
   it("kills an in-flight duplicate PTY from hidden-layout activation after another restore wins", async () => {
-    const created = deferred<string>();
+    const created = deferred<Awaited<ReturnType<typeof terminalService.createSession>>>();
     const onSessionCreated = vi.fn();
     const canCreateTerminalSession = vi.fn()
       .mockReturnValueOnce(true)
@@ -739,7 +767,10 @@ describe("TerminalView", () => {
     );
     await waitFor(() => expect(createSession).toHaveBeenCalledTimes(1));
 
-    created.resolve("duplicate-activation-session");
+    created.resolve({
+      sessionId: "duplicate-activation-session",
+      providerResolutionKnown: false,
+    });
 
     await waitFor(() => expect(killSession).toHaveBeenCalledWith("duplicate-activation-session"));
     expect(onSessionCreated).not.toHaveBeenCalled();
@@ -773,8 +804,87 @@ describe("TerminalView", () => {
     );
   });
 
-  it("does not clear native IME state around programmatic paste", async () => {
+  it("lets xterm scroll normal-buffer history without writing to the PTY", async () => {
     renderTerminalView();
+    await waitFor(() => expect(registerOutput).toHaveBeenCalled());
+    const term = await lastTerm();
+    term.buffer.active.type = "normal";
+    term.buffer.hasScrollback = true;
+
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -120,
+    });
+    term.element?.dispatchEvent(event);
+
+    expect(term.nativeScrollEvents).toEqual([-120]);
+    expect(event.defaultPrevented).toBe(false);
+    expect(writeToSession).not.toHaveBeenCalled();
+  });
+
+  it("lets xterm send one arrow for a no-scrollback TUI buffer", async () => {
+    renderTerminalView();
+    await waitFor(() => expect(registerOutput).toHaveBeenCalled());
+    const term = await lastTerm();
+    term.buffer.active.type = "alternate";
+    term.buffer.hasScrollback = false;
+
+    const event = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: 120,
+    });
+    term.element?.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(term.nativeScrollEvents).toEqual([]);
+    expect(writeToSession).toHaveBeenCalledTimes(1);
+    expect(writeToSession).toHaveBeenCalledWith(
+      "new-session-1",
+      "\x1b[B",
+      expect.objectContaining({ traceId: expect.any(Number) }),
+    );
+  });
+
+  // focus reporting（DECSET 1004）的开关状态只有 xterm 知道：它自己解析 PTY 流，
+  // 也只在自己认为开启时才发 \x1b[I / \x1b[O。应用层若另建一份「见过 1004h 吗」的
+  // 影子状态，一旦漂移到 false 就会把 CLI 显式索取的上报永久丢弃——CLI 从此不知道
+  // 焦点变化，分屏时两个 TUI 各画自己的光标，用户分不清焦点在哪。
+  it("forwards focus reports whenever xterm reports the mode as enabled", async () => {
+    renderTerminalView();
+    await waitFor(() => expect(registerOutput).toHaveBeenCalled());
+    const term = await lastTerm();
+    term.modes.sendFocusMode = true;
+
+    act(() => term.dataHandler?.("\x1b[O"));
+    act(() => term.dataHandler?.("\x1b[I"));
+
+    expect(writeToSession).toHaveBeenCalledWith(
+      "new-session-1",
+      "\x1b[O",
+      expect.objectContaining({ traceId: expect.any(Number) })
+    );
+    expect(writeToSession).toHaveBeenCalledWith(
+      "new-session-1",
+      "\x1b[I",
+      expect.objectContaining({ traceId: expect.any(Number) })
+    );
+  });
+
+  // 反面：xterm 说没开启就不转发（CLI 没索取，发过去只是噪声）。
+  it("drops focus reports while xterm reports the mode as disabled", async () => {
+    renderTerminalView();
+    await waitFor(() => expect(registerOutput).toHaveBeenCalled());
+    const term = await lastTerm();
+    term.modes.sendFocusMode = false;
+
+    act(() => term.dataHandler?.("\x1b[I"));
+
+    expect(writeToSession).not.toHaveBeenCalled();
+  });
+
+  it("does not clear native IME state around programmatic paste", async () => {    renderTerminalView();
     const term = await lastTerm();
     const textarea = term.textarea;
     expect(textarea).not.toBeNull();
@@ -970,6 +1080,36 @@ describe("TerminalView", () => {
     expect(term.options.cursorStyle).toBe("bar");
     expect(term.options.cursorBlink).toBe(true);
     expect(term.options.scrollback).toBe(5000);
+  });
+
+  // 分屏下 xterm 默认的 outline 空心光标与实心块在小字号里分不出来，
+  // 两个终端各画一个光标时用户无从判断焦点在哪。失焦格必须完全不画。
+  it("hides the cursor on unfocused terminals", async () => {
+    renderTerminalView();
+
+    const term = await lastTerm();
+    expect(term.options.cursorInactiveStyle).toBe("none");
+  });
+
+  it("keeps the cursor hidden on unfocused terminals after a settings change", async () => {
+    renderTerminalView();
+    const term = await lastTerm();
+
+    act(() => {
+      useSettingsStore.setState({
+        settings: {
+          terminal: {
+            fontSize: 15,
+            fontFamily: "monospace",
+            cursorStyle: "bar",
+            cursorBlink: true,
+            scrollback: 5000,
+          },
+        },
+      } as never);
+    });
+
+    expect(term.options.cursorInactiveStyle).toBe("none");
   });
 
   it("keeps terminal text readable on contrasting TUI backgrounds", async () => {

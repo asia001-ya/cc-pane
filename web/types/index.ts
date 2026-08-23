@@ -42,6 +42,7 @@ export type {
   OpenTerminalOptions,
   Tab,
   TerminalSession,
+  CreateSessionOutcome,
   CreateSessionRequest,
   TerminalOutput,
   TerminalCheckpointUpload,

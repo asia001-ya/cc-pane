@@ -13,6 +13,7 @@ import type { TFunction } from "i18next";
 import { DENSITY, type Density } from "./tabBarDensity";
 import NewTabMenu from "./NewTabMenu";
 import TabTypeIcon from "./TabTypeIcon";
+import TerminalProviderBadge from "./TerminalProviderBadge";
 import TabContextMenu, {
   type LayoutMoveTarget,
   type PaneMoveTarget,
@@ -307,7 +308,7 @@ function SortableTab({
           >
             {tab.title}
           </span>
-        )}
+        )}<TerminalProviderBadge tab={tab} density={density} />
         {/* 后台注意红点：会话完成/出错/等输入且标签不可见时亮，切过去自动灭 */}
         {hasAttentionMark && (
           <span
@@ -333,7 +334,6 @@ function SortableTab({
       </div>
     </div>
   );
-
   if (isEditing) {
     return tabNode;
   }

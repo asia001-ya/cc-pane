@@ -228,6 +228,7 @@ pub struct SystemProviderInfo {
 mod tests {
     use super::{Provider, ProviderType};
     use serde_json::json;
+    use std::collections::HashSet;
 
     #[test]
     fn provider_models_round_trip_and_preserve_default() {
@@ -310,5 +311,68 @@ mod tests {
             serde_json::to_string(&ProviderType::OpenAI).unwrap(),
             r#""open_ai""#
         );
+    }
+
+    #[test]
+    fn open_ai_and_gemini_env_injection_is_disjoint_and_provider_scoped() {
+        // Codex/OpenAI and Gemini are both pure environment-variable providers. Keep
+        // this assertion at the model boundary so a mapping change cannot cross-contaminate launches.
+        let open_ai = Provider {
+            id: "codex-provider".to_string(),
+            name: "Codex Provider".to_string(),
+            provider_type: ProviderType::OpenAI,
+            api_key: Some("codex-secret".to_string()),
+            base_url: Some("https://codex.example.test/v1".to_string()),
+            region: None,
+            project_id: None,
+            aws_profile: None,
+            config_dir: None,
+            models: Vec::new(),
+            default_model_id: None,
+            is_default: false,
+        };
+        let gemini = Provider {
+            id: "gemini-provider".to_string(),
+            name: "Gemini Provider".to_string(),
+            provider_type: ProviderType::Gemini,
+            api_key: Some("gemini-secret".to_string()),
+            base_url: Some("https://gemini.example.test".to_string()),
+            region: None,
+            project_id: None,
+            aws_profile: None,
+            config_dir: None,
+            models: Vec::new(),
+            default_model_id: None,
+            is_default: false,
+        };
+
+        let open_ai_env = open_ai.to_env_vars();
+        let gemini_env = gemini.to_env_vars();
+        let open_ai_keys: HashSet<_> = open_ai_env.keys().collect();
+        let gemini_keys: HashSet<_> = gemini_env.keys().collect();
+
+        assert_eq!(
+            open_ai_env,
+            std::collections::HashMap::from([
+                ("CODEX_API_KEY".to_string(), "codex-secret".to_string()),
+                (
+                    "OPENAI_BASE_URL".to_string(),
+                    "https://codex.example.test/v1".to_string(),
+                ),
+            ])
+        );
+        assert_eq!(
+            gemini_env,
+            std::collections::HashMap::from([
+                ("GEMINI_API_KEY".to_string(), "gemini-secret".to_string()),
+                (
+                    "GEMINI_API_BASE".to_string(),
+                    "https://gemini.example.test".to_string(),
+                ),
+            ])
+        );
+        assert!(open_ai_keys.is_disjoint(&gemini_keys));
+        assert!(!open_ai_env.values().any(|value| value == "gemini-secret"));
+        assert!(!gemini_env.values().any(|value| value == "codex-secret"));
     }
 }

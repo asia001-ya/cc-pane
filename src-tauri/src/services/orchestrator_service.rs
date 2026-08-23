@@ -8497,32 +8497,44 @@ fn mark_project_path_seen(seen: &mut HashSet<String>, path: &str) -> bool {
     seen.insert(normalize_path(path))
 }
 
-/// 检查项目路径是否在已注册列表中（DB 项目 + 工作空间项目）
-fn is_project_registered(state: &AppState, path: &str) -> bool {
-    // 1. 查 DB projects 表
-    if let Ok(projects) = state.project_service.list_projects() {
-        if projects
-            .iter()
-            .any(|p| registered_path_matches(&p.path, path))
-        {
-            return true;
-        }
+/// 路径是否命中给定的注册集合（纯函数，便于单测）。
+///
+/// `workspace_roots` 是各工作空间的产品根（`Workspace.path`）：产品级角色
+/// （plan leader）的 cwd 落在这里，它不属于任何单条注册项目——微服务架构下
+/// 派发者不属于任何单个仓库。只放行"工作空间根"这一条，不是放开任意目录。
+///
+/// @param project_paths 已注册项目路径
+/// @param workspace_roots 已设置产品根的工作空间路径
+/// @param path 待判定路径
+/// @returns 是否已注册
+fn path_is_registered_in(project_paths: &[String], workspace_roots: &[String], path: &str) -> bool {
+    if path.trim().is_empty() {
+        return false;
     }
+    project_paths
+        .iter()
+        .chain(workspace_roots.iter())
+        .any(|registered| registered_path_matches(registered, path))
+}
 
-    // 2. 查工作空间项目
+/// 检查项目路径是否在已注册列表中（DB 项目 + 工作空间项目 + 工作空间产品根）
+fn is_project_registered(state: &AppState, path: &str) -> bool {
+    let mut registered: Vec<String> = Vec::new();
+    if let Ok(projects) = state.project_service.list_projects() {
+        registered.extend(projects.into_iter().map(|p| p.path));
+    }
+    let mut workspace_roots: Vec<String> = Vec::new();
     if let Ok(workspaces) = state.workspace_service.list_workspaces() {
-        for ws in &workspaces {
-            if ws
-                .projects
-                .iter()
-                .any(|p| registered_path_matches(&p.path, path))
-            {
-                return true;
+        for ws in workspaces {
+            registered.extend(ws.projects.into_iter().map(|p| p.path));
+            // 产品根供产品级派发者使用；未设置（None/空串）时不参与判定，
+            // 否则会把 path=None 的工作空间变成通行证。
+            if let Some(root) = ws.path.filter(|root| !root.trim().is_empty()) {
+                workspace_roots.push(root);
             }
         }
     }
-
-    false
+    path_is_registered_in(&registered, &workspace_roots, path)
 }
 
 // ============ 认证中间件 ============
@@ -11955,6 +11967,9 @@ mod tests {
                 session_id,
                 reused_existing: self.reused_existing,
                 resolved_model_id: None,
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             })
         }
 
@@ -12528,6 +12543,42 @@ mod tests {
             registered,
             r"\\wsl.localhost\Ubuntu\mnt\d\Repos\App"
         ));
+    }
+
+    // 产品级角色（plan leader）的 cwd 是**工作空间根**（Workspace.path），
+    // 它不是任何一条注册项目——微服务架构下派发者不属于任何单个仓库。
+    // 白名单若只认项目路径，派发者用 launch_task 派 worker 时会被拒
+    // （"错误: 项目路径 '...' 未注册"），整条产品级派发链路不可用。
+    #[test]
+    fn workspace_root_counts_as_registered_for_product_level_launches() {
+        let roots = [r"D:\workspace\sf_auto_test\sf_auto_client".to_string()];
+        let projects = [r"D:\workspace\sf_auto_test\sf_auto_client\web".to_string()];
+
+        assert!(path_is_registered_in(
+            &projects,
+            &roots,
+            r"D:\workspace\sf_auto_test\sf_auto_client"
+        ));
+        // 项目本身照旧命中。
+        assert!(path_is_registered_in(
+            &projects,
+            &roots,
+            r"D:\workspace\sf_auto_test\sf_auto_client\web"
+        ));
+        // 无关路径仍然拒绝——放宽的只是"工作空间根"这一条，不是放开任意目录。
+        assert!(!path_is_registered_in(
+            &projects,
+            &roots,
+            r"D:\somewhere\else"
+        ));
+    }
+
+    // 工作空间根未设（path=None）时不得把空串或父目录当成通行证。
+    #[test]
+    fn unset_workspace_root_does_not_widen_the_whitelist() {
+        let projects = [r"D:\repos\app".to_string()];
+        assert!(!path_is_registered_in(&projects, &[], r"D:\repos"));
+        assert!(!path_is_registered_in(&projects, &[], ""));
     }
 
     #[test]

@@ -34,6 +34,9 @@ pub struct CreatedTerminalSession {
     pub backend: Arc<dyn TerminalBackend>,
     pub reused_existing: bool,
     pub resolved_model_id: Option<String>,
+    pub resolved_provider_id: Option<String>,
+    pub resolved_provider_name: Option<String>,
+    pub provider_resolution_known: bool,
 }
 
 struct RecoveredTerminalDaemon {
@@ -135,6 +138,9 @@ impl TerminalBackendState {
                 backend: initial_backend,
                 reused_existing: outcome.reused_existing,
                 resolved_model_id: outcome.resolved_model_id,
+                resolved_provider_id: outcome.resolved_provider_id,
+                resolved_provider_name: outcome.resolved_provider_name,
+                provider_resolution_known: outcome.provider_resolution_known,
             }),
             Err(error) if self.kind() != TerminalBackendKind::Daemon => Err(error),
             Err(error) => {
@@ -151,6 +157,9 @@ impl TerminalBackendState {
                     backend: recovered.backend,
                     reused_existing: outcome.reused_existing,
                     resolved_model_id: outcome.resolved_model_id,
+                    resolved_provider_id: outcome.resolved_provider_id,
+                    resolved_provider_name: outcome.resolved_provider_name,
+                    provider_resolution_known: outcome.provider_resolution_known,
                 })
             }
         }

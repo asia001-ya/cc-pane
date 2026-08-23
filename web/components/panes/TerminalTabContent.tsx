@@ -2,7 +2,7 @@ import { isInteractivePhase, phaseOf } from "@/lib/terminalRuntimePhase";
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { CircleAlert, LockKeyhole, RotateCcw, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { Tab, TerminalLaunchError, TerminalPaneNode } from "@/types";
+import type { CreateSessionOutcome, Tab, TerminalLaunchError, TerminalPaneNode } from "@/types";
 import {
   terminalRestoreLogKey,
   usePanesStore,
@@ -25,7 +25,7 @@ interface TerminalTabContentProps {
   tab: Tab;
   layoutActive: boolean;
   showStatusBar?: boolean;
-  onSessionCreated: (sessionId: string, terminalPaneId?: string) => void;
+  onSessionCreated: (outcome: CreateSessionOutcome, terminalPaneId?: string) => void;
   onSessionExited?: (exitCode: number, terminalPaneId?: string) => void;
   onTerminalRef: (terminalPaneId: string, ref: TerminalViewHandle | null) => void;
   onReconnect?: (terminalPaneId: string) => Promise<string | null>;
@@ -309,7 +309,7 @@ export default memo(function TerminalTabContent({
               tabId={tab.id}
               visibilityOwnerId={tab.id}
               onLaunchError={(error) => setTerminalLaunchError(tab.id, leaf.id, error)}
-              onSessionCreated={(sessionId) => onSessionCreated(sessionId, leaf.id)}
+              onSessionCreated={(outcome) => onSessionCreated(outcome, leaf.id)}
               onSessionExited={onSessionExited ? (code) => onSessionExited(code, leaf.id) : undefined}
               onReconnect={onReconnect ? () => onReconnect(leaf.id) : undefined}
             />

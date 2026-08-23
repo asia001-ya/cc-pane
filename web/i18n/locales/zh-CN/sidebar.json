@@ -41,7 +41,8 @@
     "resources": "资源中心",
     "todo": "TodoList",
     "aiPanel": "AI 面板",
-    "sessionHistory": "会话历史"
+    "sessionHistory": "会话历史",
+    "providers": "供应商"
   },
   "moduleMenu": {
     "title": "模块位置",
@@ -385,6 +386,9 @@
   "ssh.wsl.imported": "已导入 {{count}} 个 WSL 分发版",
   "ssh.wsl.importFailed": "导入 {{name}} 失败: {{error}}",
   "providers": "供应商",
+  "providerLaunch": {
+    "menuItem": "指定供应商启动…"
+  },
   "workspaceEnv.title": "运行环境",
   "workspaceEnv.edit": "编辑运行环境",
   "workspaceEnv.local": "本机",
@@ -394,6 +398,7 @@
   "workspaceEnv.localPath": "工作空间路径",
   "workspaceEnv.localPathPlaceholder": "选择一个本机目录",
   "workspaceEnv.issue.pathPlatformMismatch": "路径与当前系统不匹配：{{path}}",
+  "workspaceEnv.issue.sshProjectRequiresSsh": "该项目只能在 SSH 环境启动。",
   "workspaceEnv.chooseFolder": "选择目录",
   "workspaceEnv.clear": "清空",
   "workspaceEnv.autoPathUnavailable": "当前本机路径无法自动转换成 WSL 路径。",

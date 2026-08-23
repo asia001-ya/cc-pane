@@ -7,7 +7,7 @@ import {
   useSharedLayoutSnapshotSync,
 } from "@/hooks/useSessionLayoutPersistence";
 import { historyService, terminalService, providerService } from "@/services";
-import type { Tab, Workspace } from "@/types";
+import type { CreateSessionOutcome, Tab, Workspace } from "@/types";
 
 function getMobileWorkspacePath(workspace: Workspace): string | undefined {
   return workspace.path || workspace.projects.find((project) => !project.ssh)?.path || workspace.projects[0]?.path;
@@ -40,8 +40,8 @@ export default function MobilePrototypeRoute() {
     ? {
         paneId: activePane.id,
         tab: activeTab as Tab,
-        onSessionCreated: (sessionId: string, terminalPaneId?: string) => {
-          usePanesStore.getState().updateTabSession(activePane.id, activeTab.id, sessionId, terminalPaneId);
+        onSessionCreated: (outcome: CreateSessionOutcome, terminalPaneId?: string) => {
+          usePanesStore.getState().updateTabSession(activePane.id, activeTab.id, outcome, terminalPaneId);
         },
         onSessionExited: (_exitCode: number, terminalPaneId?: string) => {
           const latest = usePanesStore.getState().findTabAcrossLayouts(activeTab.id)?.tab;

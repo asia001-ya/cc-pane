@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityView } from "@/stores/useActivityBarStore";
-import { useProvidersStore, useSshMachinesStore, useWorkspacesStore } from "@/stores";
+import {
+  useProvidersStore,
+  useSshMachinesStore,
+  useWallpaperStore,
+  useWorkspacesStore,
+} from "@/stores";
 import { historyService, localHistoryService } from "@/services";
 import Sidebar from "./Sidebar";
 
@@ -32,6 +37,9 @@ vi.mock("@/components/sidebar/FileBrowserView", () => ({
 vi.mock("@/components/sidebar/SshMachinesView", () => ({
   default: () => <div data-testid="ssh-machines-view" />,
 }));
+vi.mock("@/components/sidebar/ProvidersView", () => ({
+  default: () => <div data-testid="providers-view" />,
+}));
 vi.mock("@/components/sidebar/WorkspaceEnvironmentPanel", () => ({
   default: () => <div data-testid="workspace-env-panel" />,
 }));
@@ -49,6 +57,7 @@ describe("Sidebar", () => {
     } as never);
     useProvidersStore.setState({ loadProviders: vi.fn() } as never);
     useSshMachinesStore.setState({ load: vi.fn().mockResolvedValue(undefined) } as never);
+    useWallpaperStore.setState({ resolved: null, assetUrl: null });
   });
 
   afterEach(() => {
@@ -68,6 +77,7 @@ describe("Sidebar", () => {
     ["files", "file-browser-view"],
     ["ssh", "ssh-machines-view"],
     ["orchestration", "orchestrator-view"],
+    ["providers", "providers-view"],
   ] as const)("shows %s view when active", (view, testId) => {
     renderSidebar(view as ActivityView);
 
@@ -111,6 +121,18 @@ describe("Sidebar", () => {
     const { container } = renderSidebar();
 
     expect(container.querySelector<HTMLElement>(".sidebar")!.style.width).toBe("280px");
+  });
+
+  it("only enables backdrop blur while a wallpaper is active", () => {
+    const { container } = renderSidebar();
+    const sidebar = container.querySelector<HTMLElement>(".sidebar")!;
+    expect(sidebar.style.backdropFilter).toBe("none");
+
+    act(() => {
+      useWallpaperStore.setState({ resolved: {} as never, assetUrl: "asset://wallpaper" });
+    });
+
+    expect(sidebar.style.backdropFilter).toBe("blur(var(--app-glass-blur))");
   });
 
   it("resizes via the sash within min/max bounds and persists the final width", () => {

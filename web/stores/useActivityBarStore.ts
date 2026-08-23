@@ -1,8 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type ActivityView = "explorer" | "sessions" | "files" | "ssh" | "process" | "orchestration";
-export type AppViewMode = "home" | "panes" | "todo" | "selfchat" | "files" | "providers" | "orchestration";
+export type ActivityView = "explorer" | "sessions" | "files" | "ssh" | "process" | "orchestration" | "providers";
+export type AppViewMode = "home" | "panes" | "todo" | "selfchat" | "files" | "orchestration";
 
 interface ActivityBarState {
   activeView: ActivityView;
@@ -22,7 +22,6 @@ interface ActivityBarState {
   toggleSelfChatMode: () => void;
   toggleFilesMode: () => void;
   toggleHomeMode: () => void;
-  toggleProvidersMode: () => void;
 }
 
 export const useActivityBarStore = create<ActivityBarState>()(
@@ -139,12 +138,6 @@ export const useActivityBarStore = create<ActivityBarState>()(
       toggleHomeMode: () =>
         set((s) => ({
           appViewMode: s.appViewMode === "home" ? "panes" : "home",
-          orchestrationOverlayOpen: false,
-        })),
-
-      toggleProvidersMode: () =>
-        set((s) => ({
-          appViewMode: s.appViewMode === "providers" ? "panes" : "providers",
           orchestrationOverlayOpen: false,
         })),
 

@@ -38,6 +38,12 @@ export interface LauncherContext {
   targetLayoutId?: string;
 }
 
+/** 一次性指定 Provider 启动的入口上下文。只保存稳定 id，打开时解析最新实体。 */
+export interface ProviderLaunchContext {
+  workspaceId: string;
+  projectId?: string;
+}
+
 interface DialogState {
   // Settings
   settingsOpen: boolean;
@@ -120,6 +126,12 @@ interface DialogState {
   launcherContext: LauncherContext | null;
   openLauncher: (ctx?: LauncherContext) => void;
   closeLauncher: () => void;
+
+  // Provider Launch（侧栏右键菜单的轻量启动面板）
+  providerLaunchOpen: boolean;
+  providerLaunchContext: ProviderLaunchContext | null;
+  openProviderLaunch: (ctx: ProviderLaunchContext) => void;
+  closeProviderLaunch: () => void;
 }
 
 export const useDialogStore = create<DialogState>((set) => ({
@@ -217,4 +229,10 @@ export const useDialogStore = create<DialogState>((set) => ({
   launcherContext: null,
   openLauncher: (ctx) => set({ launcherOpen: true, launcherContext: ctx ?? null }),
   closeLauncher: () => set({ launcherOpen: false, launcherContext: null }),
+
+  // Provider Launch
+  providerLaunchOpen: false,
+  providerLaunchContext: null,
+  openProviderLaunch: (ctx) => set({ providerLaunchOpen: true, providerLaunchContext: ctx }),
+  closeProviderLaunch: () => set({ providerLaunchOpen: false, providerLaunchContext: null }),
 }));

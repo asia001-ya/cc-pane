@@ -43,6 +43,12 @@ pub struct CreateSessionOutcome {
     pub session_id: String,
     pub reused_existing: bool,
     pub resolved_model_id: Option<String>,
+    /// Snapshot of the provider selected while creating a fresh session.
+    /// `false` distinguishes an old daemon/restore path from a fresh native
+    /// credentials launch, which is represented by `true` plus `None` values.
+    pub resolved_provider_id: Option<String>,
+    pub resolved_provider_name: Option<String>,
+    pub provider_resolution_known: bool,
 }
 
 fn current_epoch_millis() -> u64 {
@@ -70,6 +76,9 @@ pub trait TerminalBackend: Send + Sync {
             reused_existing: expected_session_id.as_deref() == Some(session_id.as_str()),
             session_id,
             resolved_model_id,
+            resolved_provider_id: None,
+            resolved_provider_name: None,
+            provider_resolution_known: false,
         })
     }
     fn write(&self, session_id: &str, data: &str) -> AppResult<()>;
@@ -447,6 +456,16 @@ impl TerminalBackend for TerminalService {
             request.ssh.as_ref(),
             request.wsl.as_ref(),
         )
+        .map(|mut outcome| {
+            // Restore requests describe an existing session, so a replacement PTY must not
+            // report its fresh provider resolution as the historical session's identity.
+            if request.expected_saved_session_id.is_some() || outcome.reused_existing {
+                outcome.resolved_provider_id = None;
+                outcome.resolved_provider_name = None;
+                outcome.provider_resolution_known = false;
+            }
+            outcome
+        })
         .map_err(|error| {
             error
                 .downcast_ref::<AppError>()

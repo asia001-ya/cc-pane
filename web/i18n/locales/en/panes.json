@@ -329,6 +329,9 @@
   "closeTabDirtyEditors_other": "{{count}} editors with unsaved changes:",
   "closeTabConfirmAction": "Close anyway",
   "tabAttentionDot": "Needs attention",
+  "terminalProviderTooltip": "Provider: {{provider}}",
+  "terminalProviderSystemDefault": "System default",
+  "terminalProviderSystemDefaultTooltip": "Uses system default credentials",
   "taskQueue": {
     "title": "Task queue",
     "description": "Tasks are sent in order after the current turn finishes.",

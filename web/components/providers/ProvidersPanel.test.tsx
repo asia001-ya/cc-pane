@@ -172,11 +172,26 @@ describe("ProvidersPanel", () => {
     expect(screen.queryByRole("tab", { name: i18n.t("settings:providerCredentialsTab") })).not.toBeInTheDocument();
   });
 
-  it("does not duplicate the preset creation action in the provider header", () => {
+  // 添加入口曾只挂在空态 CTA 上（`filteredProviders.length === 0`），加完第一个
+  // provider 后整块空态消失、入口随之消失，每个 CLI 因此卡死在 1 个供应商。
+  // header 必须常驻一个入口，与列表是否为空无关。
+  it("keeps the create action in the header once providers exist", async () => {
+    const user = userEvent.setup();
     setupStores([makeProvider()]);
     render(<ProvidersPanel compact view="providers" />);
 
-    expect(screen.queryByRole("button", { name: i18n.t("settings:fromPreset") })).not.toBeInTheDocument();
+    const createAction = screen.getByRole("button", { name: i18n.t("settings:addProvider") });
+    expect(createAction).toBeInTheDocument();
+
+    await user.click(createAction);
+    expect(screen.getByRole("heading", { name: i18n.t("settings:fromPreset") })).toBeInTheDocument();
+  });
+
+  it("keeps the header create action available when the list is empty", () => {
+    setupStores();
+    render(<ProvidersPanel compact view="providers" />);
+
+    expect(screen.getByRole("button", { name: i18n.t("settings:addProvider") })).toBeInTheDocument();
   });
 
   it("switches to the provider credential list and shows the empty state", async () => {

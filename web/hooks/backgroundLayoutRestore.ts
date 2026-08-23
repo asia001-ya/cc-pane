@@ -85,7 +85,7 @@ export async function runBackgroundLayoutRestore(): Promise<void> {
         });
         const launchId = `launch-${crypto.randomUUID()}`;
         live.updateTerminalLaunchId(tab.id, leaf.id, launchId);
-        const sessionId = await terminalService.createSession({
+        const createOutcome = await terminalService.createSession({
           launchId,
           projectPath: tab.projectPath,
           cols: 80,
@@ -107,6 +107,7 @@ export async function runBackgroundLayoutRestore(): Promise<void> {
           originTerminalPaneId: leaf.id,
           expectedSavedSessionId,
         });
+        const sessionId = createOutcome.sessionId;
         writeTerminalRestoreLog(tab.id, leaf.id, "background.backend-create.end", {
           sessionId,
           reusedExpected: sessionId === expectedSavedSessionId,

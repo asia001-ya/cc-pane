@@ -22,6 +22,7 @@ describe("useModulePrefsStore", () => {
       todo: { enabled: true, position: "activityBar" },
       aiPanel: { enabled: true, position: "rightDock", autoOpen: false, allowAiDialog: true },
       sessionHistory: { enabled: true, position: "rightDock" },
+      providers: { enabled: true, position: "activityBar" },
     });
   });
 
@@ -35,6 +36,7 @@ describe("useModulePrefsStore", () => {
       todo: { enabled: false, position: "activityBar" },
       aiPanel: { enabled: false, position: "rightDock", autoOpen: false, allowAiDialog: true },
       sessionHistory: { enabled: false, position: "rightDock" },
+      providers: { enabled: false, position: "activityBar" },
     });
   });
 
@@ -110,6 +112,7 @@ describe("useModulePrefsStore", () => {
       todo: { enabled: true, position: "activityBar" },
       aiPanel: { enabled: true, position: "rightDock", autoOpen: false, allowAiDialog: true },
       sessionHistory: { enabled: true, position: "rightDock" },
+      providers: { enabled: true, position: "activityBar" },
     });
   });
 

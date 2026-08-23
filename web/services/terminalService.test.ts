@@ -212,7 +212,10 @@ describe("terminalService", () => {
           expectedSavedSessionId: "saved-session-1",
         },
       });
-      expect(result).toBe("session-1");
+      expect(result).toMatchObject({
+        sessionId: "session-1",
+        providerResolutionKnown: false,
+      });
     });
 
     it("omits null optional fields before invoking Tauri", async () => {

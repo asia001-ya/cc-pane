@@ -264,12 +264,20 @@ describe("useActivityBarStore", () => {
       expect(useActivityBarStore.getState().appViewMode).toBe("home");
     });
 
-    it("toggleProvidersMode 应在 providers 与 panes 间切换", () => {
-      useActivityBarStore.setState({ appViewMode: "panes" });
-      useActivityBarStore.getState().toggleProvidersMode();
-      expect(useActivityBarStore.getState().appViewMode).toBe("providers");
-      useActivityBarStore.getState().toggleProvidersMode();
-      expect(useActivityBarStore.getState().appViewMode).toBe("panes");
+    it("toggleView 应通过侧栏切换 providers", () => {
+      useActivityBarStore.setState({
+        appViewMode: "panes",
+        activeView: "explorer",
+        sidebarVisible: false,
+      });
+
+      useActivityBarStore.getState().toggleView("providers");
+
+      expect(useActivityBarStore.getState()).toMatchObject({
+        appViewMode: "panes",
+        activeView: "providers",
+        sidebarVisible: true,
+      });
     });
 
     it("toggleFilesMode 进入 files 模式应设置 activeView 为 files", () => {

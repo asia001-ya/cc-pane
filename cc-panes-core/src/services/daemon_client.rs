@@ -107,6 +107,12 @@ struct CreateSessionResponse {
     reused_existing: bool,
     #[serde(default)]
     resolved_model_id: ResponseField<String>,
+    #[serde(default)]
+    resolved_provider_id: ResponseField<String>,
+    #[serde(default)]
+    resolved_provider_name: ResponseField<String>,
+    #[serde(default)]
+    provider_resolution_known: bool,
 }
 
 #[derive(Serialize)]
@@ -273,14 +279,28 @@ impl TerminalDaemonClient {
             self.create_timeout,
         )?;
         let parsed: CreateSessionResponse = parse_json_response(&response)?;
+        let reused_existing = parsed.reused_existing
+            || expected_session_id.as_deref() == Some(parsed.session_id.as_str());
+        let provider_resolution_known = !reused_existing
+            && parsed.provider_resolution_known
+            && !matches!(&parsed.resolved_provider_id, ResponseField::Missing)
+            && !matches!(&parsed.resolved_provider_name, ResponseField::Missing);
         Ok(crate::services::CreateSessionOutcome {
-            reused_existing: parsed.reused_existing
-                || expected_session_id.as_deref() == Some(parsed.session_id.as_str()),
+            reused_existing,
             session_id: parsed.session_id,
             resolved_model_id: match parsed.resolved_model_id {
                 ResponseField::Missing => requested_model_id,
                 ResponseField::Present(model_id) => model_id,
             },
+            resolved_provider_id: match parsed.resolved_provider_id {
+                ResponseField::Present(provider_id) if provider_resolution_known => provider_id,
+                ResponseField::Missing | ResponseField::Present(_) => None,
+            },
+            resolved_provider_name: match parsed.resolved_provider_name {
+                ResponseField::Present(provider_name) if provider_resolution_known => provider_name,
+                ResponseField::Missing | ResponseField::Present(_) => None,
+            },
+            provider_resolution_known,
         })
     }
 
@@ -1376,6 +1396,26 @@ mod tests {
     }
 
     #[test]
+    fn create_session_marks_reused_provider_resolution_unknown() {
+        let response = http_json_response(
+            "201 Created",
+            r#"{"sessionId":"existing","reusedExisting":true,"resolvedProviderId":"provider-1","resolvedProviderName":"Proxy One","providerResolutionKnown":true}"#,
+        );
+        let (addr, _rx) = spawn_response_server(response);
+        let client = TerminalDaemonClient::new(addr.to_string(), "secret")
+            .with_timeout(Duration::from_secs(1));
+
+        let outcome = client
+            .create_session_with_outcome(test_create_request())
+            .expect("reused create session outcome");
+
+        assert!(outcome.reused_existing);
+        assert!(!outcome.provider_resolution_known);
+        assert_eq!(outcome.resolved_provider_id, None);
+        assert_eq!(outcome.resolved_provider_name, None);
+    }
+
+    #[test]
     fn create_session_distinguishes_missing_and_explicit_null_resolved_model() {
         let mut request = test_create_request();
         request.model_id = Some("requested-model".to_string());
@@ -1397,6 +1437,46 @@ mod tests {
             .create_session_with_outcome(request)
             .expect("explicit null response");
         assert_eq!(native.resolved_model_id, None);
+    }
+
+    #[test]
+    fn create_session_distinguishes_legacy_native_and_managed_provider_resolution() {
+        let request = test_create_request();
+        let response = http_json_response("201 Created", r#"{"sessionId":"legacy"}"#);
+        let (addr, _) = spawn_response_server(response);
+        let legacy = TerminalDaemonClient::new(addr.to_string(), "secret")
+            .with_timeout(Duration::from_secs(1))
+            .create_session_with_outcome(request.clone())
+            .expect("legacy provider response");
+        assert!(!legacy.provider_resolution_known);
+        assert_eq!(legacy.resolved_provider_id, None);
+        assert_eq!(legacy.resolved_provider_name, None);
+
+        let response = http_json_response(
+            "201 Created",
+            r#"{"sessionId":"native","resolvedProviderId":null,"resolvedProviderName":null,"providerResolutionKnown":true}"#,
+        );
+        let (addr, _) = spawn_response_server(response);
+        let native = TerminalDaemonClient::new(addr.to_string(), "secret")
+            .with_timeout(Duration::from_secs(1))
+            .create_session_with_outcome(request.clone())
+            .expect("native provider response");
+        assert!(native.provider_resolution_known);
+        assert_eq!(native.resolved_provider_id, None);
+        assert_eq!(native.resolved_provider_name, None);
+
+        let response = http_json_response(
+            "201 Created",
+            r#"{"sessionId":"managed","resolvedProviderId":"provider-1","resolvedProviderName":"Proxy One","providerResolutionKnown":true}"#,
+        );
+        let (addr, _) = spawn_response_server(response);
+        let managed = TerminalDaemonClient::new(addr.to_string(), "secret")
+            .with_timeout(Duration::from_secs(1))
+            .create_session_with_outcome(request)
+            .expect("managed provider response");
+        assert!(managed.provider_resolution_known);
+        assert_eq!(managed.resolved_provider_id.as_deref(), Some("provider-1"));
+        assert_eq!(managed.resolved_provider_name.as_deref(), Some("Proxy One"));
     }
 
     #[test]

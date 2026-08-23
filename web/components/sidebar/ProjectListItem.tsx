@@ -32,6 +32,7 @@ import {
   groupSidebarCliLaunchItems,
 } from "./launchMenu";
 import { useSettingsStore } from "@/stores/useSettingsStore";
+import ProviderLaunchMenuItem from "./ProviderLaunchMenuItem";
 
 export interface ProjectListItemProps {
   project: WorkspaceProject;
@@ -174,6 +175,7 @@ export default function ProjectListItem({
         ssh_machine_missing: "SSH launch requires a selected machine.",
         ssh_machine_not_found: "The saved SSH machine could not be found: {{machineId}}",
         ssh_path_missing: "SSH launch requires a remote path.",
+        ssh_project_requires_ssh: "This project is SSH-backed and can only launch in SSH runtime.",
       }[issue.code],
     });
   }, [t]);
@@ -259,6 +261,11 @@ export default function ProjectListItem({
         <ContextMenuItem onClick={() => launchProject()}>
           <Terminal /> {t("openTerminal")}
         </ContextMenuItem>
+        <ProviderLaunchMenuItem
+          disabled={isMissing}
+          workspaceId={workspace.id}
+          projectId={project.id}
+        />
         <ContextMenuSub>
           <ContextMenuSubTrigger>
             <Terminal /> {t("workspaceEnv.launchThisTime", { defaultValue: "本次选择环境" })}

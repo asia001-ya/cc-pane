@@ -187,6 +187,15 @@ describe("关闭撤销往返", () => {
     });
     const created = tabsOf().find((t) => t.projectPath === "/tmp/reset")!;
     usePanesStore.getState().splitTerminalPane(created.id, created.activeTerminalPaneId!, "right");
+    usePanesStore.setState((state) => {
+      const target = (state.rootPane as Panel).tabs.find((tab) => tab.id === created.id);
+      if (!target) return;
+      for (const [index, leaf] of collectTerminalLeaves(target.terminalRootPane).entries()) {
+        leaf.resolvedProviderId = `provider-${index}`;
+        leaf.resolvedProviderName = `Provider ${index}`;
+        leaf.providerResolutionKnown = true;
+      }
+    });
     const before = findByPath("/tmp/reset")!;
     const beforeLeafIds = collectTerminalLeaves(before.terminalRootPane).map((l) => l.id);
     const beforeLaunchIds = collectTerminalLeaves(before.terminalRootPane).map((l) => l.launchId);
@@ -200,6 +209,9 @@ describe("关闭撤销往返", () => {
       expect(leaf.savedSessionId).toBeUndefined();
       expect(leaf.restoring).toBe(false);
       expect(leaf.disconnected).toBe(false);
+      expect(leaf.resolvedProviderId).toBeUndefined();
+      expect(leaf.resolvedProviderName).toBeUndefined();
+      expect(leaf.providerResolutionKnown).toBe(false);
       expect(leaf.restoreBlockedReason).toBeUndefined();
       expect(leaf.leaseReadOnly).toBe(false);
       expect(leaf.launchError).toBeUndefined();

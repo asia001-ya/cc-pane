@@ -177,7 +177,7 @@ export default function OrchestratorTaskActions({ binding }: OrchestratorTaskAct
         },
       });
       const launchId = `launch-${crypto.randomUUID()}`;
-      const sessionId = await terminalService.createSession({
+      const createOutcome = await terminalService.createSession({
         launchId,
         projectPath: binding.projectPath,
         workspaceName: binding.workspaceName,
@@ -186,6 +186,7 @@ export default function OrchestratorTaskActions({ binding }: OrchestratorTaskAct
         cliTool: binding.cliTool,
         launchClaude: binding.cliTool !== "none",
       });
+      const sessionId = createOutcome.sessionId;
       const panes = usePanesStore.getState();
       const pane = panes.activePane() ?? panes.allPanels()[0];
       if (pane) {
@@ -194,6 +195,9 @@ export default function OrchestratorTaskActions({ binding }: OrchestratorTaskAct
           projectPath: binding.projectPath,
           launchId,
           sessionId,
+          resolvedProviderId: createOutcome.resolvedProviderId,
+          resolvedProviderName: createOutcome.resolvedProviderName,
+          providerResolutionKnown: createOutcome.providerResolutionKnown,
           workspaceName: binding.workspaceName,
           cliTool: binding.cliTool,
           customTitle: binding.title,

@@ -108,6 +108,10 @@ export interface TerminalPaneLeaf {
   providerId?: string;
   modelId?: string;
   providerSelection?: LaunchProviderSelection;
+  /** Fresh-session provider resolution returned by the backend; runtime-only. */
+  resolvedProviderId?: string;
+  resolvedProviderName?: string;
+  providerResolutionKnown?: boolean;
   launchProfileId?: string;
   workspacePath?: string;
   workspaceSnapshotId?: string;
@@ -188,6 +192,15 @@ export interface Tab {
    * (`#N.M`, `#N.M.K`). Top-level tabs leave it unset.
    */
   parentTabId?: string;
+}
+
+/** Result returned after the backend creates or reuses a terminal session. */
+export interface CreateSessionOutcome {
+  sessionId: string;
+  resolvedModelId?: string | null;
+  resolvedProviderId?: string | null;
+  resolvedProviderName?: string | null;
+  providerResolutionKnown: boolean;
 }
 
 /** 终端会话状态 */

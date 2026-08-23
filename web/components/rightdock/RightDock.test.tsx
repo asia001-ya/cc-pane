@@ -1,6 +1,6 @@
 import "@/i18n";
 import { useEffect } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -70,6 +70,10 @@ vi.mock("./SessionHistoryView", () => ({
   default: ({ project }: { project: { id: string } | null }) => (
     <div data-testid="right-dock-session-history">{project?.id}</div>
   ),
+}));
+
+vi.mock("@/components/sidebar/ProvidersView", () => ({
+  default: () => <div data-testid="right-dock-providers">Providers</div>,
 }));
 
 vi.mock("@/components/sidebar/OrchestratorView", () => ({
@@ -246,6 +250,28 @@ describe("RightDock", () => {
 
     expect(useRightDockStore.getState().activeView).toBe("sessionHistory");
     expect(screen.getByTestId("right-dock-session-history")).toHaveTextContent("project-1");
+  });
+
+  it("供应商模块驻留右坞并渲染供应商视图", async () => {
+    const user = userEvent.setup();
+    useModulePrefsStore.getState().setPosition("providers", "rightDock");
+    renderDock();
+
+    await user.click(screen.getByRole("tab", { name: "供应商" }));
+
+    expect(useRightDockStore.getState().activeView).toBe("providers");
+    expect(screen.getByTestId("right-dock-providers")).toBeInTheDocument();
+  });
+
+  it("右坞未停靠供应商模块时回退到 Git", async () => {
+    useModulePrefsStore.getState().setEnabled("providers", false);
+    useRightDockStore.setState({ activeView: "providers" });
+
+    renderDock();
+
+    await waitFor(() => expect(useRightDockStore.getState().activeView).toBe("git"));
+    expect(screen.getByTestId("right-dock-git")).toBeInTheDocument();
+    expect(screen.queryByTestId("right-dock-providers")).not.toBeInTheDocument();
   });
 
   it("renders task orchestration as a compact right dock view", async () => {

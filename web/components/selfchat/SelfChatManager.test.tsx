@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePanesStore, useSelfChatStore, useSettingsStore } from "@/stores";
 import { selfChatService, terminalService } from "@/services";
+import type { CreateSessionOutcome } from "@/types";
 import SelfChatManager from "./SelfChatManager";
 
 interface TerminalViewProps {
@@ -13,11 +14,16 @@ interface TerminalViewProps {
   providerId?: string;
   providerSelection?: string;
   appendSystemPrompt?: string;
-  onSessionCreated: (sessionId: string) => void;
+  onSessionCreated: (outcome: CreateSessionOutcome) => void;
   onSessionExited?: (exitCode: number) => void;
 }
 
 let terminalViewProps: TerminalViewProps | null = null;
+
+const createOutcome = (sessionId: string): CreateSessionOutcome => ({
+  sessionId,
+  providerResolutionKnown: false,
+});
 
 vi.mock("@/components/panes/TerminalView", () => ({
   default: (props: TerminalViewProps) => {
@@ -168,7 +174,7 @@ describe("SelfChatManager", () => {
     render(<SelfChatManager />);
     await screen.findByTestId("terminal-view");
 
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
 
     const session = useSelfChatStore.getState().activeSession!;
     expect(session.ptySessionId).toBe("pty-1");
@@ -181,7 +187,7 @@ describe("SelfChatManager", () => {
     await screen.findByTestId("terminal-view");
 
     vi.useFakeTimers();
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
     act(() => {
       vi.advanceTimersByTime(5000);
     });
@@ -196,7 +202,7 @@ describe("SelfChatManager", () => {
     await screen.findByTestId("terminal-view");
 
     vi.useFakeTimers();
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
     act(() => {
       useSelfChatStore.getState().endSession(useSelfChatStore.getState().activeSession!.id);
     });
@@ -210,7 +216,7 @@ describe("SelfChatManager", () => {
   it("marks the session exited when the PTY exits", async () => {
     render(<SelfChatManager />);
     await screen.findByTestId("terminal-view");
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
 
     act(() => terminalViewProps!.onSessionExited?.(1));
 
@@ -221,7 +227,7 @@ describe("SelfChatManager", () => {
     const user = userEvent.setup();
     render(<SelfChatManager />);
     await screen.findByTestId("terminal-view");
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
     const firstId = useSelfChatStore.getState().activeSession!.id;
 
     const buttons = screen.getAllByRole("button");
@@ -240,7 +246,7 @@ describe("SelfChatManager", () => {
     const user = userEvent.setup();
     render(<SelfChatManager />);
     await screen.findByTestId("terminal-view");
-    act(() => terminalViewProps!.onSessionCreated("pty-1"));
+    act(() => terminalViewProps!.onSessionCreated(createOutcome("pty-1")));
     const firstId = useSelfChatStore.getState().activeSession!.id;
 
     await user.click(screen.getAllByRole("button")[0]);

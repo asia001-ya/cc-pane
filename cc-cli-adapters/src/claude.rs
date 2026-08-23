@@ -1681,6 +1681,74 @@ mod tests {
             .all(|arg| !arg.contains("provider-secret")));
     }
 
+    #[test]
+    fn managed_provider_settings_are_isolated_by_session_id() {
+        let dir = tempdir().unwrap();
+        let adapter = ClaudeAdapter::new();
+
+        let mut first = managed_provider_context(
+            dir.path(),
+            serde_json::json!({
+                "ANTHROPIC_API_KEY": "first-secret",
+                "ANTHROPIC_BASE_URL": "https://first.example.test",
+            }),
+        );
+        first.session_id = "session-first".to_string();
+
+        let mut second = managed_provider_context(
+            dir.path(),
+            serde_json::json!({
+                "ANTHROPIC_API_KEY": "second-secret",
+                "ANTHROPIC_BASE_URL": "https://second.example.test",
+            }),
+        );
+        second.session_id = "session-second".to_string();
+
+        let first_result = adapter.build_command(&first).unwrap();
+        let second_result = adapter.build_command(&second).unwrap();
+        let settings_path = |result: &CliCommandResult| {
+            let position = result
+                .args
+                .iter()
+                .position(|arg| arg == "--settings")
+                .expect("managed settings argument present");
+            PathBuf::from(&result.args[position + 1])
+        };
+
+        let first_path = settings_path(&first_result);
+        let second_path = settings_path(&second_result);
+        assert_eq!(
+            first_path.file_name().and_then(|name| name.to_str()),
+            Some("claude-provider-session-first.json")
+        );
+        assert_eq!(
+            second_path.file_name().and_then(|name| name.to_str()),
+            Some("claude-provider-session-second.json")
+        );
+        assert_ne!(first_path, second_path);
+
+        let first_settings: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&first_path).unwrap()).unwrap();
+        let second_settings: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&second_path).unwrap()).unwrap();
+        assert_eq!(
+            first_settings.pointer("/env/ANTHROPIC_API_KEY"),
+            Some(&serde_json::json!("first-secret"))
+        );
+        assert_eq!(
+            second_settings.pointer("/env/ANTHROPIC_API_KEY"),
+            Some(&serde_json::json!("second-secret"))
+        );
+        assert_eq!(
+            first_settings.pointer("/env/ANTHROPIC_BASE_URL"),
+            Some(&serde_json::json!("https://first.example.test"))
+        );
+        assert_eq!(
+            second_settings.pointer("/env/ANTHROPIC_BASE_URL"),
+            Some(&serde_json::json!("https://second.example.test"))
+        );
+    }
+
     /// 读出 build_command 写下的那份 managed settings。
     fn managed_settings(result: &CliCommandResult) -> serde_json::Value {
         let settings_pos = result

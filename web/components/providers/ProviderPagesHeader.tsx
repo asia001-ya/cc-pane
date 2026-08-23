@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SegmentedTabs } from "@/components/ui/segmented";
 import ProviderToolSelect from "./ProviderToolTabs";
@@ -12,7 +13,8 @@ interface Props {
   onTabChange: (tab: KnownCliTool) => void;
   /** 当前子页语义下的 chips 计数（凭证页=provider 数，运行配置页=profile 数） */
   counts: Record<string, number>;
-  /** 页面级动作槽（凭证页放「从预设创建」） */
+  /** 页面级动作槽（凭证页放「新增供应商」）——必须常驻，不得依赖列表是否为空 */
+  actions?: ReactNode;
   compact?: boolean;
   showTopViewTabs?: boolean;
 }
@@ -26,6 +28,7 @@ export default function ProviderPagesHeader({
   activeTab,
   onTabChange,
   counts,
+  actions,
   compact,
   showTopViewTabs = true,
 }: Props) {
@@ -49,6 +52,7 @@ export default function ProviderPagesHeader({
       )}
       <div className="min-w-0 flex-1" />
       <ProviderToolSelect activeTab={activeTab} onTabChange={onTabChange} providerCounts={counts} />
+      {actions}
     </div>
   );
 }

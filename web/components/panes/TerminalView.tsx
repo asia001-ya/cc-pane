@@ -9,9 +9,10 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { terminalService, sessionRestoreService, getRecoverySnapshot } from "@/services";
 import { ensureListeners, isSessionClaimedError } from "@/services/terminalService";
+import { unknownCreateSessionOutcome } from "@/services/terminalSessionOutcome";
 import { isTauriRuntime } from "@/services/runtime";
 import { getErrorMessage, toTerminalLaunchError } from "@/utils";
-import type { TerminalLaunchError } from "@/types";
+import type { CreateSessionOutcome, TerminalLaunchError } from "@/types";
 import {
   clearColdReplayOutputOnFailure,
   pickCreateSessionResumeId,
@@ -194,12 +195,11 @@ interface TerminalViewProps {
   leafFocused?: boolean;
   onRestoreLaunchState?: (state: RestoreLaunchState) => void;
   onLaunchError?: (error: TerminalLaunchError) => void;
-  onSessionCreated: (sessionId: string) => void;
+  onSessionCreated: (outcome: CreateSessionOutcome) => void;
   onSessionExited?: (exitCode: number) => void;
   /** Optional SSH reconnect callback for disconnected sessions. */
   onReconnect?: () => Promise<string | null>;
 }
-
 export interface TerminalViewHandle {
   focus: () => void;
   fit: () => void;
@@ -1506,7 +1506,7 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
               await replayColdRestoreOutput(term, props.savedSessionId, logRestoreEvent, debugLog);
             }
 
-            let sessionId: string;
+            let sessionId: string, createOutcome: CreateSessionOutcome | null = null;
             let effectiveResumeId = pickCreateSessionResumeId(props);
             // 休眠唤醒：优先回放休眠容器（全量历史，超出后端 8MB 窗口也不丢）。
             const wake = wakeStateRef.current;
@@ -1646,12 +1646,13 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
                   expectedSavedSessionId: props.restoring ? props.savedSessionId : undefined,
                 });
               };
-              sessionId = props.restoring
+              createOutcome = props.restoring
                 ? await terminalRestoreLaunchQueue.run(launchSession, {
                     isCancelled: () => !isMounted,
                     onState: reportRestoreLaunchState,
                   })
                 : await launchSession();
+              sessionId = createOutcome.sessionId;
               if (
                 props.tabId
                 && props.paneId
@@ -1711,7 +1712,7 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
             });
 
             if (!props.sessionId) {
-              onSessionCreatedRef.current(sessionId);
+              onSessionCreatedRef.current(!props.restoring && createOutcome ? createOutcome : unknownCreateSessionOutcome(sessionId));
               // Persist the corrected resume id back into the tab state.
               if (effectiveResumeId && effectiveResumeId !== props.resumeId) {
                 usePanesStore.getState().updateTabAgentResumeId(sessionId, effectiveResumeId);
@@ -1940,7 +1941,7 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
                   attachSessionId: liveSavedSessionId,
                 });
                 reportRestoreLaunchState("idle");
-                onSessionCreatedRef.current(liveSavedSessionId);
+                onSessionCreatedRef.current(unknownCreateSessionOutcome(liveSavedSessionId));
                 await replayAttachedSession({
                   term,
                   sessionId: liveSavedSessionId,
@@ -2032,7 +2033,7 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
                   expectedSavedSessionId: props.savedSessionId,
                 });
               };
-              const sessionId = await terminalRestoreLaunchQueue.run(launchSession, {
+              const { sessionId } = await terminalRestoreLaunchQueue.run(launchSession, {
                 // Once queued, switching layouts must not strand this pane again.
                 isCancelled: () => isUnmountedRef.current,
                 onState: reportRestoreLaunchState,
@@ -2067,7 +2068,7 @@ const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(
                 createdSessionId: sessionId,
               });
               logRestoreEvent("activation.create.end", { createdSessionId: sessionId });
-              onSessionCreatedRef.current(sessionId);
+              onSessionCreatedRef.current(unknownCreateSessionOutcome(sessionId));
               startLaunchBackfillIfNeeded({
                 createdLaunchId,
                 sessionId,

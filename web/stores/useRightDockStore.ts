@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type RightDockView = "git" | "files" | "ssh" | "sshFiles" | "aiPanel" | "sessionHistory" | "orchestration";
+export type RightDockView = "git" | "files" | "ssh" | "sshFiles" | "aiPanel" | "sessionHistory" | "orchestration" | "providers";
 
 export const RIGHT_DOCK_STORAGE_KEY = "cc-panes-right-dock";
 export const DEFAULT_RIGHT_DOCK_WIDTH = 340;
@@ -50,6 +50,7 @@ export const useRightDockStore = create<RightDockState>()(
             || persisted.activeView === "aiPanel"
             || persisted.activeView === "sessionHistory"
             || persisted.activeView === "orchestration"
+            || persisted.activeView === "providers"
             ? persisted.activeView
             : currentState.activeView,
           width: typeof persisted.width === "number"

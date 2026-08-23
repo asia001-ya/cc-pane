@@ -41,7 +41,8 @@
     "resources": "Resources",
     "todo": "TodoList",
     "aiPanel": "AI Panel",
-    "sessionHistory": "Session History"
+    "sessionHistory": "Session History",
+    "providers": "Providers"
   },
   "moduleMenu": {
     "title": "Module placement",
@@ -385,6 +386,9 @@
   "ssh.wsl.imported": "{{count}} WSL distro(s) imported",
   "ssh.wsl.importFailed": "Failed to import {{name}}: {{error}}",
   "providers": "Providers",
+  "providerLaunch": {
+    "menuItem": "Launch with Provider…"
+  },
   "workspaceEnv.title": "Environment",
   "workspaceEnv.edit": "Edit Environment",
   "workspaceEnv.local": "Local",
@@ -394,6 +398,7 @@
   "workspaceEnv.localPath": "Workspace Path",
   "workspaceEnv.localPathPlaceholder": "Choose a local directory",
   "workspaceEnv.issue.pathPlatformMismatch": "Path does not match this system: {{path}}",
+  "workspaceEnv.issue.sshProjectRequiresSsh": "This project can only launch in SSH runtime.",
   "workspaceEnv.chooseFolder": "Choose Folder",
   "workspaceEnv.clear": "Clear",
   "workspaceEnv.autoPathUnavailable": "The current local path cannot be converted to a WSL path automatically.",

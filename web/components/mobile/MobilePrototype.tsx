@@ -17,7 +17,7 @@ import type { TerminalViewHandle } from "@/components/panes/TerminalView";
 import { collectTerminalLeaves } from "@/lib/paneSessions";
 import { collectPanels } from "@/lib/paneTree";
 import { useTabViewStateStore } from "@/stores/useTabViewStateStore";
-import type { LayoutEntry, PaneNode, Panel, Tab, Workspace, WorkspaceProject } from "@/types";
+import type { CreateSessionOutcome, LayoutEntry, PaneNode, Panel, Tab, Workspace, WorkspaceProject } from "@/types";
 import { getProjectName } from "@/utils/path";
 
 type ViewId = "workspaces" | "layouts" | "terminal";
@@ -60,7 +60,7 @@ interface MobilePrototypeProps {
 interface MobileTerminalState {
   paneId: string;
   tab: Tab;
-  onSessionCreated: (sessionId: string, terminalPaneId?: string) => void;
+  onSessionCreated: (outcome: CreateSessionOutcome, terminalPaneId?: string) => void;
   onSessionExited?: (exitCode: number, terminalPaneId?: string) => void;
   onTerminalRef: (terminalPaneId: string, ref: TerminalViewHandle | null) => void;
   onReconnect?: (terminalPaneId: string) => Promise<string | null>;

@@ -89,5 +89,30 @@
   "worktreeUnavailableRemote": "仅本地环境可用（WSL/SSH 暂不支持 worktree 启动）",
   "worktreeUnavailableNotGit": "该目录不是 Git 仓库",
   "worktreeCreateFailed": "创建 worktree 失败：{{message}}",
-  "launching": "启动中…"
+  "launching": "启动中…",
+  "providerLaunch": {
+    "title": "指定供应商启动",
+    "description": "从 {{workspace}} 启动 {{project}}，并显式使用 CC-Panes 供应商。",
+    "cli": "CLI 工具",
+    "provider": "供应商",
+    "providerPlaceholder": "选择供应商…",
+    "systemDefault": "系统环境变量",
+    "default": "默认",
+    "environment": "运行环境",
+    "launch": "启动",
+    "empty": "没有兼容的供应商配置。",
+    "openSettings": "打开供应商设置",
+    "providerRequired": "启动前请选择兼容的供应商。",
+    "cliRequired": "所选 CLI 工具尚未安装。",
+    "sshProjectOnly": "该项目只能在 SSH 环境启动。",
+    "noProject": "所选工作空间或项目已不存在。",
+    "unknownWorkspace": "未知工作空间",
+    "unknownProject": "未知项目",
+    "loading": "正在加载 CLI 能力…",
+    "notInstalled": "未安装"
+  },
+  "workspaceRootOption": "整个工作空间",
+  "workspaceRootOptionUnset": "整个工作空间（点此设产品根目录）",
+  "pickWorkspaceRoot": "选择产品根目录（包含各微服务仓库的父目录）",
+  "errorWorkspaceRootMissing": "该工作空间还没有产品根目录，请在项目下拉里重新选「整个工作空间」并指定目录"
 }

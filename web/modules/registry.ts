@@ -2,6 +2,7 @@ import {
   History,
   ListTodo,
   PanelTopOpen,
+  Plug,
   Server,
   Workflow,
   type LucideIcon,
@@ -18,6 +19,7 @@ export const MODULE_IDS = [
   "todo",
   "aiPanel",
   "sessionHistory",
+  "providers",
 ] as const;
 
 export type ModuleId = (typeof MODULE_IDS)[number];
@@ -100,6 +102,16 @@ function openSessionHistory() {
   useRightDockStore.setState({ visible: true, activeView: "sessionHistory" });
 }
 
+function openProviders(position: ModulePosition) {
+  if (position === "rightDock") {
+    useRightDockStore.setState({ visible: true, activeView: "providers" });
+    return;
+  }
+
+  // Activity-bar and hidden entry points both use the registry-backed sidebar view.
+  useActivityBarStore.getState().toggleView("providers");
+}
+
 function orchestrationBadge({ bindings }: ModuleBadgeContext): ModuleBadge | undefined {
   if (bindings.some((binding) => binding.status === "failed")) {
     return { tone: "red" };
@@ -163,6 +175,15 @@ export const MODULE_REGISTRY: readonly ModuleDef[] = [
     surfaces: ["rightDock", "commandPalette", "settings"],
     defaultPosition: "rightDock",
     open: openSessionHistory,
+    minimal: false,
+  },
+  {
+    id: "providers",
+    icon: Plug,
+    titleKey: "moduleNames.providers",
+    surfaces: ["activityBar", "rightDock"],
+    defaultPosition: "activityBar",
+    open: openProviders,
     minimal: false,
   },
 ];

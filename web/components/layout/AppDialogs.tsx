@@ -11,14 +11,17 @@ import AiPanelDialog from "@/components/aipanel/AiPanelDialog";
 import RecentFilesPicker from "@/components/RecentFilesPicker";
 import CommandPalette from "@/components/CommandPalette";
 import TerminalPathLinkDialog from "@/components/panes/TerminalPathLinkDialog";
+import ProviderLaunchDialog from "@/components/providers/ProviderLaunchDialog";
 import { useDialogStore } from "@/stores";
+import type { OpenTerminalOptions } from "@/types";
 
 interface AppDialogsProps {
   recentFilesOpen: boolean;
   onCloseRecentFiles: () => void;
+  onOpenTerminal: (options: OpenTerminalOptions) => void;
 }
 
-export default function AppDialogs({ recentFilesOpen, onCloseRecentFiles }: AppDialogsProps) {
+export default function AppDialogs({ recentFilesOpen, onCloseRecentFiles, onOpenTerminal }: AppDialogsProps) {
   const settingsOpen = useDialogStore((s) => s.settingsOpen);
   const journalOpen = useDialogStore((s) => s.journalOpen);
   const journalWorkspaceName = useDialogStore((s) => s.journalWorkspaceName);
@@ -87,6 +90,7 @@ export default function AppDialogs({ recentFilesOpen, onCloseRecentFiles }: AppD
       />
       <AiPanelDialog />
       <TerminalPathLinkDialog />
+      <ProviderLaunchDialog onOpenTerminal={onOpenTerminal} />
 
       {/* 最近文件选择器（Ctrl+E） */}
       <RecentFilesPicker open={recentFilesOpen} onClose={onCloseRecentFiles} />

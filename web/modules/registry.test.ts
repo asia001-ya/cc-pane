@@ -40,9 +40,10 @@ describe("module registry", () => {
       "todo",
       "aiPanel",
       "sessionHistory",
+      "providers",
     ]);
     expect(MODULE_REGISTRY.map((module) => module.id)).toEqual(MODULE_IDS);
-    expect(MODULE_REGISTRY).toHaveLength(5);
+    expect(MODULE_REGISTRY).toHaveLength(6);
     expect(MODULE_REGISTRY.every((module) => module.minimal === false)).toBe(true);
     expect(MODULE_REGISTRY.find((module) => module.id === "aiPanel")?.defaultPosition)
       .toBe("rightDock");
@@ -57,6 +58,7 @@ describe("module registry", () => {
       ["todo", ["activityBar", "rightDock", "fullscreen"]],
       ["aiPanel", ["rightDock", "dialog"]],
       ["sessionHistory", ["rightDock", "commandPalette", "settings"]],
+      ["providers", ["activityBar", "rightDock"]],
     ]);
   });
 
@@ -139,6 +141,23 @@ describe("module registry", () => {
       activeView: "ssh",
       appViewMode: "panes",
       sidebarVisible: true,
+    });
+  });
+
+  it("opens providers in its selected host surface", () => {
+    const providers = MODULE_REGISTRY.find((module) => module.id === "providers");
+
+    providers?.open("activityBar");
+    expect(useActivityBarStore.getState()).toMatchObject({
+      activeView: "providers",
+      appViewMode: "panes",
+      sidebarVisible: true,
+    });
+
+    providers?.open("rightDock");
+    expect(useRightDockStore.getState()).toMatchObject({
+      activeView: "providers",
+      visible: true,
     });
   });
 

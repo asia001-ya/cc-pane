@@ -15,6 +15,7 @@ use cc_cli_adapters::{CliToolInfo, CliToolRegistry};
 use cc_panes_core::services::session_provenance_persist::{
     cleanup_failed_session_persistence, persist_created_session_observation,
 };
+use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,16 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tracing::{debug, warn};
 
 const TAURI_CREATE_DEADLINE: Duration = Duration::from_secs(50);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTerminalSessionResponse {
+    pub session_id: String,
+    pub resolved_model_id: Option<String>,
+    pub resolved_provider_id: Option<String>,
+    pub resolved_provider_name: Option<String>,
+    pub provider_resolution_known: bool,
+}
 
 fn launch_project_name(project_path: &str) -> String {
     let trimmed = project_path.trim_end_matches(['/', '\\']);
@@ -135,7 +146,7 @@ pub async fn create_terminal_session(
     history_watch_manager: State<'_, Arc<HistoryWatchManager>>,
     session_restore_service: State<'_, Arc<SessionRestoreService>>,
     request: Option<CreateSessionRequest>,
-) -> AppResult<String> {
+) -> AppResult<CreateTerminalSessionResponse> {
     let request = request
         .ok_or_else(|| AppError::from("create_terminal_session requires a non-null request"))?;
 
@@ -218,6 +229,9 @@ pub async fn create_terminal_session(
     let backend = created.backend;
     let reused_existing = created.reused_existing;
     let resolved_model_id = created.resolved_model_id;
+    let resolved_provider_id = created.resolved_provider_id;
+    let resolved_provider_name = created.resolved_provider_name;
+    let provider_resolution_known = created.provider_resolution_known;
 
     // A claim-capable daemon must issue immutable birth evidence, and it must reach SQLite before
     // the session id is returned to the webview. Otherwise a crash in this window recreates the
@@ -361,7 +375,13 @@ pub async fn create_terminal_session(
         bridge.start_session(session_id.clone(), backend);
     }
 
-    Ok(session_id)
+    Ok(CreateTerminalSessionResponse {
+        session_id,
+        resolved_model_id,
+        resolved_provider_id,
+        resolved_provider_name,
+        provider_resolution_known,
+    })
 }
 
 /// 获取 daemon 事件 bridge 的连接模式与重试统计。

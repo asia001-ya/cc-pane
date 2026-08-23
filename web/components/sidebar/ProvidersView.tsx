@@ -1,11 +1,12 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Star, Trash2 } from "lucide-react";
+import { Plus, Star, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useProvidersStore } from "@/stores";
 import { ProviderAvatar } from "@/components/providers";
 import ProviderToolTabs from "@/components/providers/ProviderToolTabs";
+import { navigateToSettings } from "@/components/settings/settingsNavigation";
 import { CLI_TOOL_TABS } from "@/types/provider";
 import type { Provider } from "@/types/provider";
 import type { KnownCliTool } from "@/types/terminal";
@@ -66,6 +67,12 @@ export default function ProvidersView() {
     }
   }, [activeTab, setDefault, t]);
 
+  // 窄栏只做「列表 + 设默认 + 删除」，新增走设置面板的完整表单——保持一份表单实现，
+  // 避免窄栏内联表单与设置面板字段漂移（设计文档 §3.3 的既定分工）。
+  const handleAdd = useCallback(() => {
+    navigateToSettings({ paneId: "provider" });
+  }, []);
+
   return (
     <div className="flex flex-col h-full overflow-hidden">
       {/* Header */}
@@ -73,6 +80,14 @@ export default function ProvidersView() {
         <span className="text-xs font-semibold" style={{ color: "var(--app-text-primary)" }}>
           {t("sidebar:providers", { defaultValue: "Providers" })}
         </span>
+        <button
+          className="p-1 rounded hover:bg-[var(--app-hover)] transition-colors"
+          style={{ color: "var(--app-text-tertiary)" }}
+          onClick={handleAdd}
+          title={t("addProvider")}
+        >
+          <Plus size={14} />
+        </button>
       </div>
 
       {/* Tab bar */}
@@ -87,8 +102,15 @@ export default function ProvidersView() {
       {/* Provider list */}
       <div className="flex-1 overflow-y-auto px-2 py-2">
         {filteredProviders.length === 0 ? (
-          <div className="flex items-center justify-center h-20 text-xs" style={{ color: "var(--app-text-tertiary)" }}>
-            {t("noProviders")}
+          <div className="flex flex-col items-center justify-center gap-2 h-20 text-xs">
+            <span style={{ color: "var(--app-text-tertiary)" }}>{t("noProviders")}</span>
+            <button
+              className="text-xs px-3 py-1 rounded transition-colors hover:bg-[var(--app-hover)]"
+              style={{ color: "var(--app-accent)" }}
+              onClick={handleAdd}
+            >
+              {t("addProvider")}
+            </button>
           </div>
         ) : (
           <div className="flex flex-col gap-1">

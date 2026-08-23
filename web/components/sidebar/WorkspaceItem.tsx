@@ -54,6 +54,7 @@ import WorkspaceAppearanceMenu from "./WorkspaceAppearanceMenu";
 import { sidebarEntityBadgeClass, sidebarEntityCountClass, sidebarEntityRowClass } from "./sidebarStyles";
 import WorkspaceColorDot from "./WorkspaceColorDot";
 import WorkspaceGroupDialog from "./WorkspaceGroupDialog";
+import ProviderLaunchMenuItem from "./ProviderLaunchMenuItem";
 import { normalizeWorkspaceProjects } from "./workspaceProjects";
 import {
   buildSidebarCliLaunchItems,
@@ -161,7 +162,7 @@ export default function WorkspaceItem({
         wsl_local_path_missing: "WSL launch requires a local anchor path or a WSL project.",
         ssh_machine_missing: "SSH launch requires a selected machine.",
         ssh_machine_not_found: "The saved SSH machine could not be found: {{machineId}}",
-        ssh_path_missing: "SSH launch requires a remote path.",
+        ssh_path_missing: "SSH launch requires a remote path.", ssh_project_requires_ssh: "This project is SSH-backed and can only launch in SSH runtime.",
       }[issue.code],
     });
   }, [t]);
@@ -520,9 +521,8 @@ export default function WorkspaceItem({
               </ContextMenuCheckboxItem>
             </ContextMenuSubContent>
           </ContextMenuSub>
-
           <ContextMenuSeparator />
-
+          <ProviderLaunchMenuItem disabled={projects.length === 0 && !workspace.path} workspaceId={workspace.id} />
           {!shouldHideNonFavoriteLaunchActions ? (
             <>
               <ContextMenuItem onClick={() => openWorkspace()}>

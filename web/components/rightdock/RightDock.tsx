@@ -6,6 +6,7 @@ import ExplorerGitSection from "@/components/sidebar/ExplorerGitSection";
 import SshMachinesView from "@/components/sidebar/SshMachinesView";
 import OrchestratorView from "@/components/sidebar/OrchestratorView";
 import AiPanelView from "@/components/aipanel/AiPanelView";
+import ProvidersView from "@/components/sidebar/ProvidersView";
 import SessionHistoryView from "./SessionHistoryView";
 import SshRemoteFilesView from "./SshRemoteFilesView";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -137,9 +138,11 @@ export default function RightDock({ onOpenTerminal }: RightDockProps) {
   const sshDocked = dockModules.some((module) => module.id === "ssh");
   const aiPanelDocked = dockModules.some((module) => module.id === "aiPanel");
   const orchestrationDocked = dockModules.some((module) => module.id === "orchestration");
+  const providersDocked = dockModules.some((module) => module.id === "providers");
   const activeDockModuleMissing = (activeView === "ssh" && !sshDocked)
     || (activeView === "aiPanel" && !aiPanelDocked)
     || (activeView === "orchestration" && !orchestrationDocked)
+    || (activeView === "providers" && !providersDocked)
     || (activeView === "sshFiles" && !remoteMachineId);
   const resolvedActiveView = activeDockModuleMissing ? "git" : activeView;
 
@@ -378,6 +381,10 @@ export default function RightDock({ onOpenTerminal }: RightDockProps) {
             project={selectedProject}
             onOpenTerminal={onOpenTerminal}
           />
+        </div>
+      ) : resolvedActiveView === "providers" ? (
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <ProvidersView />
         </div>
       ) : workspace && selectedProject ? (
         <>

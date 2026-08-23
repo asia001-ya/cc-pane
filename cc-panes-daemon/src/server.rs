@@ -457,6 +457,12 @@ pub struct CreateSessionResponse {
     pub reused_existing: bool,
     #[serde(default)]
     pub resolved_model_id: Option<String>,
+    #[serde(default)]
+    pub resolved_provider_id: Option<String>,
+    #[serde(default)]
+    pub resolved_provider_name: Option<String>,
+    #[serde(default)]
+    pub provider_resolution_known: bool,
 }
 
 #[derive(Deserialize)]
@@ -850,6 +856,9 @@ async fn create_session(
                 session_id,
                 reused_existing: true,
                 resolved_model_id: None,
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             }),
         ));
     }
@@ -909,6 +918,9 @@ async fn create_session(
     };
     let session_id = outcome.session_id;
     let resolved_model_id = outcome.resolved_model_id;
+    let resolved_provider_id = outcome.resolved_provider_id;
+    let resolved_provider_name = outcome.resolved_provider_name;
+    let provider_resolution_known = outcome.provider_resolution_known;
     config.touch_session(&session_id);
     // create+claim 原子化（docs/61 评审 #2）：会话对外可见前就把写权限归给创建者，
     // 否则"先创建后 claim"之间存在窗口，另一实例可以抢走刚建好的会话。
@@ -956,6 +968,9 @@ async fn create_session(
             session_id,
             reused_existing: false,
             resolved_model_id,
+            resolved_provider_id,
+            resolved_provider_name,
+            provider_resolution_known,
         }),
     ))
 }
@@ -1766,11 +1781,19 @@ mod tests {
             session_id: "session-native".to_string(),
             reused_existing: false,
             resolved_model_id: None,
+            resolved_provider_id: None,
+            resolved_provider_name: None,
+            provider_resolution_known: true,
         })
         .expect("serialize create response");
 
         assert!(value.get("resolvedModelId").is_some());
         assert!(value["resolvedModelId"].is_null());
+        assert!(value.get("resolvedProviderId").is_some());
+        assert!(value["resolvedProviderId"].is_null());
+        assert!(value.get("resolvedProviderName").is_some());
+        assert!(value["resolvedProviderName"].is_null());
+        assert_eq!(value["providerResolutionKnown"], true);
     }
 
     #[derive(Default)]
@@ -1802,6 +1825,9 @@ mod tests {
                 session_id,
                 reused_existing: false,
                 resolved_model_id: self.resolved_model_id.lock().unwrap().clone(),
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             })
         }
 

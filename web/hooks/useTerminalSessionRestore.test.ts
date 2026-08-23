@@ -9,6 +9,7 @@ import { coldRestoreBlockedTerminal } from "./coldTerminalRestore";
 import { usePanesStore, useTerminalStatusStore } from "@/stores";
 import { sessionRestoreService, terminalService } from "@/services";
 import { listenIfTauri } from "@/services/runtime";
+import type { CreateSessionOutcome } from "@/types";
 
 vi.mock("@/stores", () => ({
   usePanesStore: { getState: vi.fn() },
@@ -58,6 +59,11 @@ type RestorableEntry = {
 function mockPanesState(overrides: Record<string, unknown>) {
   vi.mocked(usePanesStore.getState).mockReturnValue(overrides as never);
 }
+
+const createOutcome = (sessionId: string): CreateSessionOutcome => ({
+  sessionId,
+  providerResolutionKnown: false,
+});
 
 describe("runBackgroundLayoutRestore", () => {
   const markSessionLive = vi.fn();
@@ -116,8 +122,8 @@ describe("runBackgroundLayoutRestore", () => {
       canCreateTerminalSession: () => true,
     });
     vi.mocked(terminalService.createSession)
-      .mockResolvedValueOnce("new-session-a")
-      .mockResolvedValueOnce("new-session-b");
+      .mockResolvedValueOnce(createOutcome("new-session-a"))
+      .mockResolvedValueOnce(createOutcome("new-session-b"));
 
     await runBackgroundLayoutRestore();
     await vi.waitFor(() => {

@@ -113,6 +113,13 @@ function cloneTerminalLeaf(source: TerminalPaneLeaf): TerminalPaneLeaf {
   return resetTerminalLeafForRelaunch(source);
 }
 
+/** Provider resolution belongs to one PTY launch; restore/adopt must start unknown. */
+function clearProviderResolutionRuntime(leaf: TerminalPaneLeaf): void {
+  delete leaf.resolvedProviderId;
+  delete leaf.resolvedProviderName;
+  delete leaf.providerResolutionKnown;
+}
+
 export const STARRED_LAYOUT_NAME = "星标";
 
 function createDefaultLayout(name = "布局 1"): LayoutEntry {
@@ -252,6 +259,23 @@ function projectedLayouts(
         }
       : layout
     ));
+}
+
+function stripProviderResolutionRuntime(layouts: LayoutEntry[]): LayoutEntry[] {
+  const cloned = structuredClone(layouts);
+  for (const layout of cloned) {
+    if (!layout.rootPane) continue;
+    for (const panel of collectPanels(layout.rootPane)) {
+      for (const tab of panel.tabs) {
+        if (tab.contentType !== "terminal") continue;
+        for (const leaf of collectTerminalLeaves(tab.terminalRootPane)) {
+          // Provider resolution is a launch-time observation, never persisted with layouts.
+          clearProviderResolutionRuntime(leaf);
+        }
+      }
+    }
+  }
+  return cloned;
 }
 
 function ensureLayoutState(
@@ -527,6 +551,7 @@ function cleanRehydratedPanes(node: PaneNode) {
             leaf.restoring = true;
           }
           leaf.sessionId = null;
+          clearProviderResolutionRuntime(leaf);
           if (leaf.resumeId === "new") {
             leaf.resumeId = undefined;
           }
@@ -1293,13 +1318,13 @@ export const usePanesStore = create<PanesState>()(
       if (changed) notifyTerminalLayoutChanged("pane.activate");
     },
 
-    updateTabSession: (_paneId, tabId, sessionId, terminalPaneId) => {
+    updateTabSession: (_paneId, tabId, outcome, terminalPaneId) => {
       set((state) => {
         const location = findTabAcrossLayouts(state, tabId);
         if (!location) return;
         const { tab } = location;
         if (tab.contentType !== "terminal") {
-          tab.sessionId = sessionId;
+          tab.sessionId = outcome.sessionId;
           return;
         }
         syncTabTerminalState(tab);
@@ -1308,7 +1333,10 @@ export const usePanesStore = create<PanesState>()(
           ? findTerminalPane(tab.terminalRootPane, leafId)
           : null;
         if (leaf?.type !== "leaf") return;
-        leaf.sessionId = sessionId;
+        leaf.sessionId = outcome.sessionId;
+        leaf.resolvedProviderId = outcome.resolvedProviderId ?? undefined;
+        leaf.resolvedProviderName = outcome.resolvedProviderName ?? undefined;
+        leaf.providerResolutionKnown = outcome.providerResolutionKnown;
         leaf.launchError = undefined;
         syncTabTerminalState(tab);
       });
@@ -1908,7 +1936,7 @@ export const usePanesStore = create<PanesState>()(
         if (leaf?.sessionId && !leaf.disconnected) return leaf.sessionId;
         const launchId = generateId("launch");
         get().updateTerminalLaunchId(tabId, leafId, launchId);
-        const sessionId = await terminalService.createSession({
+        const createOutcome = await terminalService.createSession({
           launchId,
           projectPath: tab.projectPath,
           cols: 80,
@@ -1927,6 +1955,7 @@ export const usePanesStore = create<PanesState>()(
           originTabId: tabId,
           originTerminalPaneId: leaf?.id,
         });
+        const sessionId = createOutcome.sessionId;
 
         // 更新 tab 的 sessionId 和断连状态
         set((state) => {
@@ -1941,6 +1970,9 @@ export const usePanesStore = create<PanesState>()(
             if (currentLeaf?.type === "leaf") {
               currentLeaf.sessionId = sessionId;
               currentLeaf.disconnected = false;
+              // Reconnect is intentionally an unknown/historical path; do not
+              // attach a fresh provider badge to the restored tab.
+              clearProviderResolutionRuntime(currentLeaf);
             }
             syncTabTerminalState(t);
           } else {
@@ -1985,6 +2017,7 @@ export const usePanesStore = create<PanesState>()(
                 leaf.restoring = false;
                 leaf.savedSessionId = undefined;
                 leaf.restoreMode = "adopted";
+                clearProviderResolutionRuntime(leaf);
                 changed = true;
                 restored += 1;
               }
@@ -2004,7 +2037,9 @@ export const usePanesStore = create<PanesState>()(
       return {
         // v2: LayoutEntry 携带 workspaceName/lastActiveAt（可选字段，v1 消费方可忽略）
         schemaVersion: 2,
-        layouts: projectedLayouts(state, { includeStarred: true }),
+        layouts: stripProviderResolutionRuntime(
+          projectedLayouts(state, { includeStarred: true }),
+        ),
         currentLayoutId: state.currentLayoutId,
       };
     },
@@ -2151,6 +2186,7 @@ export const usePanesStore = create<PanesState>()(
         leaf.savedSessionId = savedSessionId;
         leaf.restoring = true;
         leaf.sessionId = null;
+        clearProviderResolutionRuntime(leaf);
         leaf.restoreBlockedReason = undefined;
         leaf.leaseReadOnly = false;
         syncTabTerminalState(tab);
@@ -2277,6 +2313,7 @@ export const usePanesStore = create<PanesState>()(
         leaf.restoring = true;
         leaf.sessionId = null;
         leaf.restoreMode = "adopted";
+        clearProviderResolutionRuntime(leaf);
         leaf.restoreBlockedReason = undefined;
         leaf.leaseReadOnly = false;
         syncTabTerminalState(tab);
@@ -2322,6 +2359,7 @@ export const usePanesStore = create<PanesState>()(
         leaf.restoring = true;
         leaf.sessionId = null;
         leaf.restoreMode = "adopted";
+        clearProviderResolutionRuntime(leaf);
         syncTabTerminalState(tab);
 
         pane.tabs.push(tab);

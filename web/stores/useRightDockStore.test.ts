@@ -97,6 +97,21 @@ describe("useRightDockStore", () => {
     });
   });
 
+  it("持久化白名单允许恢复供应商视图", async () => {
+    localStorage.setItem(
+      RIGHT_DOCK_STORAGE_KEY,
+      JSON.stringify({ state: { activeView: "providers", width: 360 }, version: 0 }),
+    );
+
+    await useRightDockStore.persist.rehydrate();
+
+    expect(useRightDockStore.getState()).toMatchObject({
+      visible: false,
+      activeView: "providers",
+      width: 360,
+    });
+  });
+
   it("会话内打开面板时不把 visible 写入持久化数据", () => {
     useRightDockStore.getState().setVisible(true);
 

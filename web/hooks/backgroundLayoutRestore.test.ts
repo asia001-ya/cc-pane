@@ -16,6 +16,7 @@ import {
   inFlightSlotCount,
   resetTerminalSlots,
 } from "@/lib/terminalSlot";
+import type { CreateSessionOutcome } from "@/types";
 
 vi.mock("@/stores", () => ({
   usePanesStore: { getState: vi.fn() },
@@ -39,6 +40,11 @@ vi.mock("@/components/panes/terminalRestoreQueue", () => ({
 const markSessionLive = vi.fn();
 const setBackgroundRestoreSession = vi.fn();
 const updateTerminalLaunchId = vi.fn();
+
+const createOutcome = (sessionId: string): CreateSessionOutcome => ({
+  sessionId,
+  providerResolutionKnown: false,
+});
 
 interface StateOverrides {
   canCreateTerminalSession?: (...args: unknown[]) => boolean;
@@ -100,7 +106,7 @@ describe("槽位（同进程并发挡在 spawn 之前）", () => {
 
   it("成功路径结束后槽位归还（否则同一格再也建不出会话）", async () => {
     mockState();
-    vi.mocked(terminalService.createSession).mockResolvedValue("new-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("new-session"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -146,7 +152,7 @@ describe("槽位（同进程并发挡在 spawn 之前）", () => {
         };
       })(),
     });
-    vi.mocked(terminalService.createSession).mockResolvedValue("dup-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("dup-session"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -166,7 +172,7 @@ describe("创建后复查回滚", () => {
 
   it("复查失败且是新建的 PTY → kill（回滚重复会话）", async () => {
     mockState({ canCreateTerminalSession: rejectAfterCreate() });
-    vi.mocked(terminalService.createSession).mockResolvedValue("dup-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("dup-session"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -181,7 +187,7 @@ describe("创建后复查回滚", () => {
       leaf: { savedSessionId: "saved-1" },
       canCreateTerminalSession: rejectAfterCreate(),
     });
-    vi.mocked(terminalService.createSession).mockResolvedValue("saved-1");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("saved-1"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -195,7 +201,7 @@ describe("创建后复查回滚", () => {
     markSessionLive.mockImplementation(() => order.push("markLive"));
     setBackgroundRestoreSession.mockImplementation(() => order.push("setSession"));
     mockState();
-    vi.mocked(terminalService.createSession).mockResolvedValue("new-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("new-session"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -206,7 +212,7 @@ describe("创建后复查回滚", () => {
 
   it("kill 失败被吞掉，不冒泡成未处理拒绝", async () => {
     mockState({ canCreateTerminalSession: rejectAfterCreate() });
-    vi.mocked(terminalService.createSession).mockResolvedValue("dup-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("dup-session"));
     vi.mocked(terminalService.killSession).mockRejectedValue(new Error("daemon down"));
 
     await expect(runBackgroundLayoutRestore()).resolves.toBeUndefined();
@@ -303,7 +309,7 @@ describe("调度过滤", () => {
       ]),
     } as never);
     mockState({ leaf: { savedSessionId: "saved-dead" } });
-    vi.mocked(terminalService.createSession).mockResolvedValue("fresh");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("fresh"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -316,7 +322,7 @@ describe("调度过滤", () => {
 
   it("launchId 每次新生成且先落 store 再 create（docs/69：绝不复用 projectId）", async () => {
     mockState();
-    vi.mocked(terminalService.createSession).mockResolvedValue("new-session");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("new-session"));
 
     await runBackgroundLayoutRestore();
     await flush();
@@ -356,7 +362,7 @@ describe("调度过滤", () => {
       updateTerminalLaunchId,
       canCreateTerminalSession: () => true,
     } as never);
-    vi.mocked(terminalService.createSession).mockResolvedValue("s");
+    vi.mocked(terminalService.createSession).mockResolvedValue(createOutcome("s"));
 
     await runBackgroundLayoutRestore();
     await flush();

@@ -89,5 +89,30 @@
   "worktreeUnavailableRemote": "Local environment only (worktree launch is not supported for WSL/SSH)",
   "worktreeUnavailableNotGit": "This directory is not a Git repository",
   "worktreeCreateFailed": "Failed to create worktree: {{message}}",
-  "launching": "Launching…"
+  "launching": "Launching…",
+  "providerLaunch": {
+    "title": "Launch with Provider",
+    "description": "Start {{project}} from {{workspace}} with an explicit CC-Panes Provider.",
+    "cli": "CLI tool",
+    "provider": "Provider",
+    "providerPlaceholder": "Select a Provider…",
+    "systemDefault": "System environment",
+    "default": "default",
+    "environment": "Runtime",
+    "launch": "Launch",
+    "empty": "No compatible Providers are configured.",
+    "openSettings": "Open Provider settings",
+    "providerRequired": "Select a compatible Provider before launching.",
+    "cliRequired": "The selected CLI tool is not installed.",
+    "sshProjectOnly": "This project can only launch in SSH runtime.",
+    "noProject": "The selected workspace or project is no longer available.",
+    "unknownWorkspace": "Unknown workspace",
+    "unknownProject": "Unknown project",
+    "loading": "Loading CLI capabilities…",
+    "notInstalled": "not installed"
+  },
+  "workspaceRootOption": "Entire workspace",
+  "workspaceRootOptionUnset": "Entire workspace (click to set product root)",
+  "pickWorkspaceRoot": "Pick the product root (parent folder holding the service repos)",
+  "errorWorkspaceRootMissing": "This workspace has no product root yet — pick \"Entire workspace\" again and choose a folder"
 }

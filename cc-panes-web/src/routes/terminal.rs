@@ -219,6 +219,9 @@ pub struct PartialCreateSessionRequest {
 pub struct CreateSessionResponse {
     pub session_id: String,
     pub resolved_model_id: Option<String>,
+    pub resolved_provider_id: Option<String>,
+    pub resolved_provider_name: Option<String>,
+    pub provider_resolution_known: bool,
 }
 
 #[derive(Deserialize)]
@@ -332,6 +335,9 @@ pub async fn create_session(
     let session_id = outcome.session_id;
     let reused_existing = outcome.reused_existing;
     let resolved_model_id = outcome.resolved_model_id;
+    let resolved_provider_id = outcome.resolved_provider_id;
+    let resolved_provider_name = outcome.resolved_provider_name;
+    let provider_resolution_known = outcome.provider_resolution_known;
 
     // 出生凭证必须在 session id 返回给调用方之前落进 SQLite，否则这条会话在 app
     // 重启后会被 identity-mismatch 永久拦下。fail-closed：写不进去就清掉刚建的会话。
@@ -432,6 +438,9 @@ pub async fn create_session(
         Json(CreateSessionResponse {
             session_id,
             resolved_model_id,
+            resolved_provider_id,
+            resolved_provider_name,
+            provider_resolution_known,
         }),
     ))
 }
@@ -712,6 +721,9 @@ mod tests {
                     .unwrap()
                     .clone()
                     .or(requested_model_id),
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             })
         }
 
@@ -1380,6 +1392,9 @@ mod tests {
                 session_id: "reused".to_string(),
                 reused_existing: true,
                 resolved_model_id: None,
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             },
         )
         .expect("release reused session");
@@ -1396,6 +1411,9 @@ mod tests {
                 session_id: "fresh".to_string(),
                 reused_existing: false,
                 resolved_model_id: None,
+                resolved_provider_id: None,
+                resolved_provider_name: None,
+                provider_resolution_known: false,
             },
         )
         .expect("kill fresh session");
