@@ -388,5 +388,19 @@
       "deliveryUnknown": "Delivery could not be confirmed. Retry only after checking the terminal.",
       "submitFailed": "The task could not be sent. It remains at the front of the queue."
     }
-  }
+  },
+  "planRoleMenu": "Team role",
+  "planRoleSetLeader": "Set as dispatcher (Leader)",
+  "planRoleSetWorker": "Set as executor (Worker)",
+  "planRoleSetWorkerDisabled": "Set as executor (set a dispatcher first)",
+  "planRoleWorkerUnder": "Under: {{title}}",
+  "planRoleLeaderLabel": "dispatcher",
+  "planRoleWorkerLabel": "executor",
+  "planRoleAssignFailed": "Failed to set as {{role}}: {{reason}}",
+  "planRoleAssignOk": "Set as {{role}}; the dispatch rules were sent to that session",
+  "planRoleAssignNoBriefing": "Set as {{role}}, but the briefing was not delivered (session busy?) — tell it the dispatch rules manually",
+  "planRoleReasonNoSession": "this tab has no live session",
+  "planRoleReasonNoProject": "this tab has no project path",
+  "planRoleReasonRegisterFailed": "registration failed",
+  "planRoleWorkerUnderCrossRepo": "Under: {{title}} ({{repo}})"
 }

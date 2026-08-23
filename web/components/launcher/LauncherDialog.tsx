@@ -149,7 +149,9 @@ export default function LauncherDialog() {
           ? t("errorNoProject")
           : issue?.code === "provider_required"
             ? t("errorProviderRequired")
-            : t("errorResolveFailed", { code: issue?.code }),
+            : issue?.code === "workspace_root_missing"
+              ? t("errorWorkspaceRootMissing")
+              : t("errorResolveFailed", { code: issue?.code }),
       );
       return;
     }

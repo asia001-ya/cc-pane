@@ -10,6 +10,8 @@ import type { LauncherProjectSource } from "./launcherModel";
 
 const RECENT_FETCH = 40;
 const RECENT_SHOWN = 5;
+/** 项目下拉里代表「整个工作空间（产品根）」的哨兵值（真项目 id 是 uuid，不会撞）。 */
+const WORKSPACE_ROOT_OPTION = "__workspace_root__";
 
 function dedupeByPath(records: LaunchRecord[], max: number): LaunchRecord[] {
   const seen = new Set<string>();
@@ -50,12 +52,19 @@ export default function LauncherProjectPicker({ value, onChange }: LauncherProje
     };
   }, []);
 
-  const selectedWorkspaceId = value?.kind === "workspace" ? value.workspaceId : "";
+  const selectedWorkspaceId =
+    value?.kind === "workspace" || value?.kind === "workspace-root" ? value.workspaceId : "";
   const selectedWorkspace = useMemo(
     () => workspaces.find((ws) => ws.id === selectedWorkspaceId),
     [workspaces, selectedWorkspaceId],
   );
-  const selectedProjectId = value?.kind === "workspace" ? value.projectId : "";
+  // 「整个工作空间」用固定哨兵值占据项目下拉的一格（真项目 id 都是 uuid，不会撞）。
+  const selectedProjectId =
+    value?.kind === "workspace-root"
+      ? WORKSPACE_ROOT_OPTION
+      : value?.kind === "workspace"
+        ? value.projectId
+        : "";
 
   function selectWorkspace(workspaceId: string) {
     if (!workspaceId) {
@@ -65,6 +74,42 @@ export default function LauncherProjectPicker({ value, onChange }: LauncherProje
     const workspace = workspaces.find((ws) => ws.id === workspaceId);
     const firstProject = workspace?.projects[0];
     onChange(firstProject ? { kind: "workspace", workspaceId, projectId: firstProject.id } : null);
+  }
+
+  /**
+   * 处理项目下拉的选择：命中「整个工作空间」哨兵时切到产品根来源。
+   *
+   * 产品根未设时先弹目录选择并写回工作空间——不能静默回落到某个项目，
+   * 那正是产品级派发者要避免的语义错误。
+   *
+   * @param projectId 下拉选中的值（真项目 id 或 WORKSPACE_ROOT_OPTION）
+   */
+  async function selectProject(projectId: string) {
+    if (!selectedWorkspaceId) return;
+    if (projectId !== WORKSPACE_ROOT_OPTION) {
+      onChange({ kind: "workspace", workspaceId: selectedWorkspaceId, projectId });
+      return;
+    }
+
+    if (selectedWorkspace?.path?.trim()) {
+      onChange({ kind: "workspace-root", workspaceId: selectedWorkspaceId });
+      return;
+    }
+
+    const picked = await openDirectoryDialog({
+      directory: true,
+      multiple: false,
+      title: t("pickWorkspaceRoot"),
+    });
+    if (typeof picked !== "string" || !picked) return;
+    if (!selectedWorkspace) return;
+    try {
+      // updateWorkspacePath 按**工作空间名**寻址（不是 id）。
+      await useWorkspacesStore.getState().updateWorkspacePath(selectedWorkspace.name, picked);
+      onChange({ kind: "workspace-root", workspaceId: selectedWorkspaceId });
+    } catch {
+      /* 写回失败时保持原选择，用户可重试 */
+    }
   }
 
   function selectRecent(record: LaunchRecord) {
@@ -106,17 +151,17 @@ export default function LauncherProjectPicker({ value, onChange }: LauncherProje
         <select
           className="h-8 w-full rounded-md border bg-background px-2 text-xs"
           value={selectedProjectId}
-          onChange={(event) =>
-            selectedWorkspaceId
-            && onChange({
-              kind: "workspace",
-              workspaceId: selectedWorkspaceId,
-              projectId: event.target.value,
-            })
-          }
+          onChange={(event) => void selectProject(event.target.value)}
           disabled={!selectedWorkspace}
           aria-label={t("project")}
         >
+          {/* 产品级角色（派发者）不属于任何单仓库：微服务下 cwd 落在某个微服务里
+              会让它只看到半个产品，projectPath 语义也是错的。 */}
+          <option value={WORKSPACE_ROOT_OPTION}>
+            {selectedWorkspace?.path?.trim()
+              ? `★ ${t("workspaceRootOption")}`
+              : `★ ${t("workspaceRootOptionUnset")}`}
+          </option>
           {(selectedWorkspace?.projects ?? []).map((project) => (
             <option key={project.id} value={project.id}>
               {project.alias || project.path.split(/[/\\]/).pop() || project.path}

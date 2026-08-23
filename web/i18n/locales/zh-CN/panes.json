@@ -388,5 +388,19 @@
       "deliveryUnknown": "无法确认是否送达。请检查终端后再决定是否重试。",
       "submitFailed": "任务发送失败，仍保留在队首。"
     }
-  }
+  },
+  "planRoleMenu": "团队角色",
+  "planRoleSetLeader": "设为派发者（Leader）",
+  "planRoleSetWorker": "设为执行者（Worker）",
+  "planRoleSetWorkerDisabled": "设为执行者（需先设派发者）",
+  "planRoleWorkerUnder": "归属：{{title}}",
+  "planRoleLeaderLabel": "派发者",
+  "planRoleWorkerLabel": "执行者",
+  "planRoleAssignFailed": "设为{{role}}失败：{{reason}}",
+  "planRoleAssignOk": "已设为{{role}}，规则说明已发送到该会话",
+  "planRoleAssignNoBriefing": "已设为{{role}}，但说明未送达（会话忙？），请手动告知它派发规则",
+  "planRoleReasonNoSession": "该标签还没有活动会话",
+  "planRoleReasonNoProject": "该标签缺少项目路径",
+  "planRoleReasonRegisterFailed": "登记失败",
+  "planRoleWorkerUnderCrossRepo": "归属：{{title}}（{{repo}}）"
 }

@@ -18,9 +18,17 @@ import {
   type WorkspaceLaunchIssue,
 } from "@/utils/workspaceLaunch";
 
-/** 项目来源：工作空间项目 / 最近启动还原出的 options / 手动目录 */
+/**
+ * 项目来源：工作空间项目 / 整个工作空间（产品根）/ 最近启动还原出的 options / 手动目录。
+ *
+ * `workspace-root` 是给**产品级角色**用的：微服务架构下一个产品拆成多个仓库，
+ * 派发者（plan leader）只做拆解与派发，落在任一微服务里都会让它「只看到半个
+ * 产品」，且 projectPath 语义上是错的（它不属于任何单个仓库）。cwd 取
+ * `Workspace.path`——模型里早就预留的产品根字段。
+ */
 export type LauncherProjectSource =
   | { kind: "workspace"; workspaceId: string; projectId: string }
+  | { kind: "workspace-root"; workspaceId: string }
   | { kind: "recent"; options: OpenTerminalOptions; label: string }
   | { kind: "manual"; path: string };
 
@@ -99,7 +107,9 @@ export type BuildPendingLaunchResult =
   | { launch: PendingLaunch; issue: null }
   | {
       launch: null;
-      issue: WorkspaceLaunchIssue | { code: "no_project" | "provider_required" };
+      issue:
+        | WorkspaceLaunchIssue
+        | { code: "no_project" | "provider_required" | "workspace_root_missing" };
     };
 
 interface BuildDeps {
@@ -151,7 +161,14 @@ export function buildPendingLaunch(
 function resolveBaseOptions(
   draft: LauncherDraft,
   deps: BuildDeps,
-): { options: OpenTerminalOptions } | { issue: WorkspaceLaunchIssue | { code: "no_project" } } {
+):
+  | { options: OpenTerminalOptions }
+  | {
+      issue:
+        | WorkspaceLaunchIssue
+        | { code: "no_project" }
+        | { code: "workspace_root_missing" };
+    } {
   const source = draft.source;
   if (!source) return { issue: { code: "no_project" } };
 
@@ -160,6 +177,26 @@ function resolveBaseOptions(
     if (!path) return { issue: { code: "no_project" } };
     // 手动目录只支持本地环境（无工作空间上下文可解析 WSL/SSH 路径）
     return { options: { path, cliTool: draft.cliTool } };
+  }
+
+  // 整个工作空间（产品根）：给不属于任何单仓库的产品级角色用。
+  // workspace.path 未设时**不静默回落**到某个项目——那正是要避免的语义错误，
+  // 明确报错让 UI 引导用户先设产品根目录。
+  if (source.kind === "workspace-root") {
+    const workspace = deps.workspaces.find((ws) => ws.id === source.workspaceId);
+    if (!workspace) return { issue: { code: "no_project" } };
+    const root = workspace.path?.trim();
+    if (!root) return { issue: { code: "workspace_root_missing" } };
+    return {
+      options: {
+        path: root,
+        workspaceName: workspace.name,
+        workspacePath: root,
+        cliTool: draft.cliTool,
+        providerId: draft.providerSelection === "explicit" ? draft.providerId : workspace.providerId,
+        launchProfileId: draft.launchProfileId ?? workspace.launchProfileId,
+      },
+    };
   }
 
   if (source.kind === "recent") {
@@ -195,6 +232,9 @@ export function resolveDraftProjectPath(
   if (source.kind === "manual") return source.path.trim() || undefined;
   if (source.kind === "recent") return source.options.path;
   const workspace = workspaces.find((ws) => ws.id === source.workspaceId);
+  // 产品根：worktree 检测 / Skill 列表也要能解析出来（可能不是 git 仓库，
+  // 那些消费方各自会判定，这里只负责给出路径）。
+  if (source.kind === "workspace-root") return workspace?.path?.trim() || undefined;
   return workspace?.projects.find((project) => project.id === source.projectId)?.path;
 }
 
@@ -205,6 +245,10 @@ export function isDraftLocalEnvironment(draft: LauncherDraft, workspaces: Worksp
   if (source.kind === "manual") return true;
   if (source.kind === "recent") return !source.options.ssh && !source.options.wsl;
   const workspace = workspaces.find((ws) => ws.id === source.workspaceId);
+  // 产品根是本机磁盘路径（由用户选目录得来），不承载 WSL/SSH 语义。
+  if (source.kind === "workspace-root") {
+    return Boolean(workspace?.path?.trim()) && draft.environment === "local";
+  }
   const project = workspace?.projects.find((item) => item.id === source.projectId);
   if (!project) return false;
   return !project.ssh && draft.environment === "local";

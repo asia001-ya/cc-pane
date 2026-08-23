@@ -28,6 +28,7 @@ import { usePanesStore } from "@/stores";
 import type { Tab } from "@/types";
 import type { TFunction } from "i18next";
 import TabQuickCommandsMenu from "./TabQuickCommandsMenu";
+import TabPlanRoleMenu from "./TabPlanRoleMenu";
 
 export interface PaneMoveTarget {
   id: string;
@@ -169,6 +170,7 @@ export default function TabContextMenu({
           </ContextMenuItem>
         ) : null}
         <TabQuickCommandsMenu tab={tab} paneId={paneId} />
+        <TabPlanRoleMenu tab={tab} paneId={paneId} t={t} />
         <ContextMenuSeparator />
         <ContextMenuItem onClick={onSplitRight}>
           <PanelRight /> {t("splitPanelRight")}

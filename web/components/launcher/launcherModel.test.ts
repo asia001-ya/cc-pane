@@ -38,6 +38,56 @@ describe("buildAdapterOptions", () => {
 });
 
 describe("buildPendingLaunch", () => {
+  // 产品级派发者不属于任何单个仓库：微服务架构下一个产品拆成多个项目，
+  // 派发者只做拆解/派发，cwd 落在任一微服务里都会让它「只看到半个产品」。
+  // workspace.path 是模型里早就预留的产品根（Workspace.path: Option<String>），
+  // 这条 source 把它接到启动器上。
+  it("整个工作空间：cwd 落在 workspace.path（产品根）", () => {
+    const draft = createDefaultDraft({
+      source: { kind: "workspace-root", workspaceId: "ws-1" },
+      cliTool: "claude",
+    });
+    const result = buildPendingLaunch(draft, { workspaces: [workspace], machines: [] });
+
+    expect(result.issue).toBeNull();
+    expect(result.launch).toMatchObject({
+      path: "D:/repos/demo",
+      workspaceName: "demo",
+      workspacePath: "D:/repos/demo",
+      cliTool: "claude",
+    });
+  });
+
+  // workspace.path 没设时不能静默回落到某个项目——那正是要避免的语义错误。
+  // 明确报错，让 UI 引导用户先设产品根目录。
+  it("整个工作空间：workspace.path 未设时报明确错误", () => {
+    const noPath: Workspace = { ...workspace, path: undefined };
+    const draft = createDefaultDraft({
+      source: { kind: "workspace-root", workspaceId: "ws-1" },
+    });
+    const result = buildPendingLaunch(draft, { workspaces: [noPath], machines: [] });
+
+    expect(result.launch).toBeNull();
+    expect(result.issue).toEqual({ code: "workspace_root_missing" });
+  });
+
+  it("整个工作空间：工作空间不存在时按 no_project 处理", () => {
+    const draft = createDefaultDraft({
+      source: { kind: "workspace-root", workspaceId: "ws-missing" },
+    });
+    const result = buildPendingLaunch(draft, { workspaces: [workspace], machines: [] });
+
+    expect(result.launch).toBeNull();
+    expect(result.issue).toEqual({ code: "no_project" });
+  });
+
+  // worktree 检测 / Skill 列表都读这个路径，产品根也得能解析出来。
+  it("resolveDraftProjectPath 对整个工作空间返回产品根", () => {
+    const draft = createDefaultDraft({
+      source: { kind: "workspace-root", workspaceId: "ws-1" },
+    });
+    expect(resolveDraftProjectPath(draft, [workspace])).toBe("D:/repos/demo");
+  });
   it("无项目来源时返回 no_project", () => {
     const result = buildPendingLaunch(createDefaultDraft(), { workspaces: [], machines: [] });
     expect(result.launch).toBeNull();
