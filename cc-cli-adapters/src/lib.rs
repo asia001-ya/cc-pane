@@ -31,7 +31,7 @@ use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +94,315 @@ pub fn run_with_timeout(
     run_with_timeout_env(cmd, args, timeout, &[])
 }
 
+/// Run a child process with a timeout and only return stdout when it exits
+/// successfully. Capability probes should use this variant so error output
+/// from wrappers or login shells cannot be mistaken for a supported feature.
+pub fn run_with_timeout_checked(
+    cmd: &std::path::Path,
+    args: &[String],
+    timeout: Duration,
+) -> Option<String> {
+    run_with_timeout_env_output(cmd, args, timeout, &[])
+        .and_then(|(status, output)| status.success().then_some(output))
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CapabilityProbeCacheEntry {
+    Probing,
+    Ready {
+        supported: bool,
+        expires_at: std::time::Instant,
+    },
+}
+
+/// Process-local, single-flight cache for CLI capability probes.
+///
+/// Successful probes use `ttl`. Probe failures degrade to `false` and use the
+/// shorter `failure_ttl`, preventing concurrent launch storms while still
+/// recovering promptly from transient executable or shell failures.
+#[derive(Debug, Default)]
+pub struct CapabilityProbeCache {
+    entries: Mutex<HashMap<String, CapabilityProbeCacheEntry>>,
+    changed: Condvar,
+}
+
+impl CapabilityProbeCache {
+    pub fn get_or_probe(
+        &self,
+        key: String,
+        ttl: Duration,
+        failure_ttl: Duration,
+        probe: impl FnOnce() -> Option<bool>,
+    ) -> bool {
+        self.get_or_probe_with_clock(key, ttl, failure_ttl, std::time::Instant::now, probe)
+    }
+
+    #[cfg(test)]
+    fn get_or_probe_at(
+        &self,
+        key: String,
+        ttl: Duration,
+        failure_ttl: Duration,
+        now: std::time::Instant,
+        probe: impl FnOnce() -> Option<bool>,
+    ) -> bool {
+        self.get_or_probe_with_clock(key, ttl, failure_ttl, || now, probe)
+    }
+
+    fn get_or_probe_with_clock(
+        &self,
+        key: String,
+        ttl: Duration,
+        failure_ttl: Duration,
+        now: impl Fn() -> std::time::Instant,
+        probe: impl FnOnce() -> Option<bool>,
+    ) -> bool {
+        let mut probe = Some(probe);
+        loop {
+            let mut entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            loop {
+                match entries.get(&key).copied() {
+                    Some(CapabilityProbeCacheEntry::Ready {
+                        supported,
+                        expires_at,
+                    }) if now() < expires_at => return supported,
+                    Some(CapabilityProbeCacheEntry::Probing) => {
+                        entries = self
+                            .changed
+                            .wait(entries)
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    }
+                    _ => {
+                        entries.insert(key.clone(), CapabilityProbeCacheEntry::Probing);
+                        break;
+                    }
+                }
+            }
+            drop(entries);
+
+            // Capability discovery is an optional optimization. Treat a
+            // malformed wrapper or test double that panics as a failed probe
+            // and, crucially, publish a terminal cache state so waiters never
+            // remain blocked on `Probing` forever.
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                probe.take().and_then(|probe| probe())
+            }))
+            .ok()
+            .flatten();
+            let supported = outcome.unwrap_or(false);
+            let cache_ttl = if outcome.is_some() { ttl } else { failure_ttl };
+            let completed_at = now();
+            let expires_at = completed_at.checked_add(cache_ttl).unwrap_or(completed_at);
+            let mut entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            entries.insert(
+                key.clone(),
+                CapabilityProbeCacheEntry::Ready {
+                    supported,
+                    expires_at,
+                },
+            );
+            self.changed.notify_all();
+            return supported;
+        }
+    }
+}
+
+#[cfg(test)]
+mod capability_probe_cache_tests {
+    use super::{run_with_timeout_checked, CapabilityProbeCache};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn concurrent_callers_share_one_probe() {
+        const CALLERS: usize = 8;
+        let cache = Arc::new(CapabilityProbeCache::default());
+        let barrier = Arc::new(Barrier::new(CALLERS + 1));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut threads = Vec::new();
+        for _ in 0..CALLERS {
+            let cache = Arc::clone(&cache);
+            let barrier = Arc::clone(&barrier);
+            let calls = Arc::clone(&calls);
+            threads.push(std::thread::spawn(move || {
+                barrier.wait();
+                cache.get_or_probe(
+                    "codex".to_string(),
+                    Duration::from_secs(60),
+                    Duration::from_secs(1),
+                    || {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Some(true)
+                    },
+                )
+            }));
+        }
+        barrier.wait();
+        for thread in threads {
+            assert!(thread.join().unwrap());
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn results_refresh_after_ttl_and_failures_retry_early() {
+        let cache = CapabilityProbeCache::default();
+        let calls = AtomicUsize::new(0);
+        let now = Instant::now();
+        let ttl = Duration::from_secs(60);
+        let failure_ttl = Duration::from_secs(5);
+        assert!(
+            cache.get_or_probe_at("codex".to_string(), ttl, failure_ttl, now, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Some(true)
+            })
+        );
+        assert!(cache.get_or_probe_at(
+            "codex".to_string(),
+            ttl,
+            failure_ttl,
+            now + Duration::from_secs(59),
+            || Some(false)
+        ));
+        assert!(
+            !cache.get_or_probe_at("codex".to_string(), ttl, failure_ttl, now + ttl, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Some(false)
+            })
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        let failure_cache = CapabilityProbeCache::default();
+        let failure_now = Instant::now();
+        let failure_calls = AtomicUsize::new(0);
+        assert!(!failure_cache.get_or_probe_at(
+            "codex".to_string(),
+            ttl,
+            failure_ttl,
+            failure_now,
+            || {
+                failure_calls.fetch_add(1, Ordering::SeqCst);
+                None
+            }
+        ));
+        assert!(!failure_cache.get_or_probe_at(
+            "codex".to_string(),
+            ttl,
+            failure_ttl,
+            failure_now + Duration::from_secs(4),
+            || {
+                failure_calls.fetch_add(1, Ordering::SeqCst);
+                Some(true)
+            }
+        ));
+        assert!(failure_cache.get_or_probe_at(
+            "codex".to_string(),
+            ttl,
+            failure_ttl,
+            failure_now + failure_ttl,
+            || {
+                failure_calls.fetch_add(1, Ordering::SeqCst);
+                Some(true)
+            }
+        ));
+        assert_eq!(failure_calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn ttl_starts_when_probe_completes() {
+        let cache = CapabilityProbeCache::default();
+        let start = Instant::now();
+        let clock_ticks = std::sync::Mutex::new(vec![start + Duration::from_secs(10)].into_iter());
+
+        assert!(cache.get_or_probe_with_clock(
+            "codex".to_string(),
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            || {
+                clock_ticks
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .next()
+                    .expect("clock should provide the completion timestamp")
+            },
+            || Some(true),
+        ));
+
+        assert!(cache.get_or_probe_at(
+            "codex".to_string(),
+            Duration::from_secs(60),
+            Duration::from_secs(5),
+            start + Duration::from_secs(69),
+            || Some(false),
+        ));
+    }
+
+    #[test]
+    fn checked_process_runner_rejects_nonzero_stdout() {
+        #[cfg(windows)]
+        let (command, args) = (
+            std::path::Path::new("cmd.exe"),
+            vec![
+                "/D".to_string(),
+                "/C".to_string(),
+                "echo --no-alt-screen & exit /B 1".to_string(),
+            ],
+        );
+        #[cfg(not(windows))]
+        let (command, args) = (
+            std::path::Path::new("/bin/sh"),
+            vec![
+                "-c".to_string(),
+                "printf '%s\\n' --no-alt-screen; exit 1".to_string(),
+            ],
+        );
+
+        assert_eq!(
+            run_with_timeout_checked(command, &args, Duration::from_secs(1)),
+            None
+        );
+    }
+
+    #[test]
+    fn panicking_probe_fails_open_without_leaving_single_flight_stuck() {
+        let cache = CapabilityProbeCache::default();
+        let now = Instant::now();
+        let failure_ttl = Duration::from_secs(5);
+
+        assert!(!cache.get_or_probe_at(
+            "codex".to_string(),
+            Duration::from_secs(60),
+            failure_ttl,
+            now,
+            || -> Option<bool> { panic!("probe wrapper failed") },
+        ));
+
+        // The panic is represented as a short-lived failure, so a caller can
+        // retry after the backoff instead of waiting on a stale Probing entry.
+        assert!(!cache.get_or_probe_at(
+            "codex".to_string(),
+            Duration::from_secs(60),
+            failure_ttl,
+            now + Duration::from_secs(1),
+            || Some(true),
+        ));
+        assert!(cache.get_or_probe_at(
+            "codex".to_string(),
+            Duration::from_secs(60),
+            failure_ttl,
+            now + failure_ttl,
+            || Some(true),
+        ));
+    }
+}
+
 /// 同 `run_with_timeout`，附加环境变量注入（守卫/去干扰类 env）。
 pub fn run_with_timeout_env(
     cmd: &std::path::Path,
@@ -101,6 +410,15 @@ pub fn run_with_timeout_env(
     timeout: Duration,
     envs: &[(&str, &str)],
 ) -> Option<String> {
+    run_with_timeout_env_output(cmd, args, timeout, envs).map(|(_, output)| output)
+}
+
+fn run_with_timeout_env_output(
+    cmd: &std::path::Path,
+    args: &[String],
+    timeout: Duration,
+    envs: &[(&str, &str)],
+) -> Option<(std::process::ExitStatus, String)> {
     let mut cmd = no_window_command(&cmd.to_string_lossy());
     cmd.args(args)
         .stdout(std::process::Stdio::piped())
@@ -115,13 +433,13 @@ pub fn run_with_timeout_env(
     let start = std::time::Instant::now();
     loop {
         match child.try_wait() {
-            Ok(Some(_status)) => {
+            Ok(Some(status)) => {
                 let mut stdout = String::new();
                 if let Some(mut out) = child.stdout.take() {
                     use std::io::Read;
                     let _ = out.read_to_string(&mut stdout);
                 }
-                return Some(stdout.trim().to_string());
+                return Some((status, stdout.trim().to_string()));
             }
             Ok(None) => {
                 if start.elapsed() > timeout {

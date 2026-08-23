@@ -10,9 +10,16 @@ use anyhow::{anyhow, Context, Result};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::{env, fs};
 use toml_edit::{DocumentMut, Item};
 use tracing::info;
+
+const CODEX_NO_ALT_SCREEN_PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+const CODEX_NO_ALT_SCREEN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+const CODEX_NO_ALT_SCREEN_FAILURE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+static CODEX_NO_ALT_SCREEN_CACHE: OnceLock<crate::CapabilityProbeCache> = OnceLock::new();
+const CODEX_NONINTERACTIVE_OPTION: &str = "__ccpanesCodexNonInteractive";
 
 const HOOK_BINARY_NAME: &str = "cc-panes-cli-hook";
 const LEGACY_HOOK_BINARY_NAME: &str = "cc-panes-hook";
@@ -248,6 +255,80 @@ impl CodexAdapter {
 
     fn push_yolo_mode_arg(args: &mut Vec<String>) {
         args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
+    }
+
+    /// Return whether a Codex help response advertises inline mode support.
+    /// Older versions omit the flag and continue to launch without it.
+    pub fn help_supports_no_alt_screen(output: &str) -> bool {
+        output.split_whitespace().any(|token| {
+            token.trim_matches(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-')
+                == "--no-alt-screen"
+        })
+    }
+
+    fn no_alt_screen_cache_key(command: &str, probe_args: &[String]) -> String {
+        let mut key = command.to_string();
+        for arg in probe_args {
+            key.push('\0');
+            key.push_str(arg);
+        }
+        key
+    }
+
+    fn probe_no_alt_screen(command: &str, probe_args: &[String]) -> bool {
+        let key = Self::no_alt_screen_cache_key(command, probe_args);
+        let cache = CODEX_NO_ALT_SCREEN_CACHE.get_or_init(crate::CapabilityProbeCache::default);
+        cache.get_or_probe(
+            key,
+            CODEX_NO_ALT_SCREEN_CACHE_TTL,
+            CODEX_NO_ALT_SCREEN_FAILURE_TTL,
+            || {
+                crate::run_with_timeout_checked(
+                    Path::new(command),
+                    probe_args,
+                    CODEX_NO_ALT_SCREEN_PROBE_TIMEOUT,
+                )
+                .and_then(|output| {
+                    (!output.trim().is_empty()).then(|| Self::help_supports_no_alt_screen(&output))
+                })
+            },
+        )
+    }
+
+    fn no_alt_screen_supported_for_context(ctx: &CliAdapterContext) -> bool {
+        let Ok((command, probe_args)) = ctx.resolve_launch("codex", vec!["--help".to_string()])
+        else {
+            return false;
+        };
+        Self::probe_no_alt_screen(&command, &probe_args)
+    }
+
+    fn push_no_alt_screen_arg(args: &mut Vec<String>) {
+        let option_end = args
+            .iter()
+            .position(|arg| arg == "--")
+            .unwrap_or(args.len());
+        if !args[..option_end]
+            .iter()
+            .any(|arg| arg == "--no-alt-screen")
+        {
+            args.insert(option_end, "--no-alt-screen".to_string());
+        }
+    }
+
+    /// Build arguments for Codex subcommands such as `codex exec` that do not
+    /// accept TUI-only flags. Interactive terminal launches should continue to
+    /// use the `CliToolAdapter::build_command` implementation.
+    pub fn build_noninteractive_command(
+        &self,
+        ctx: &CliAdapterContext,
+    ) -> Result<CliCommandResult> {
+        let mut ctx = ctx.clone();
+        ctx.adapter_options.insert(
+            CODEX_NONINTERACTIVE_OPTION.to_string(),
+            serde_json::Value::Bool(true),
+        );
+        <Self as CliToolAdapter>::build_command(self, &ctx)
     }
 
     /// 注入 `tui.terminal_title`：让 Codex 把会话 thread-id 写进终端标题（OSC 序列），
@@ -1565,6 +1646,19 @@ impl CliToolAdapter for CodexAdapter {
         // extraArgs 追加在 resume 子命令 / positional prompt 之前
         args.extend(crate::extra_args_from_options(&ctx.adapter_options));
 
+        // Preserve terminal scrollback when this Codex executable supports
+        // inline mode. Insert after collecting user extraArgs so an explicit
+        // flag is not duplicated, while keeping it before `--`, resume, and
+        // the prompt.
+        let noninteractive = ctx
+            .adapter_options
+            .get(CODEX_NONINTERACTIVE_OPTION)
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        if !noninteractive && Self::no_alt_screen_supported_for_context(ctx) {
+            Self::push_no_alt_screen_arg(&mut args);
+        }
+
         // Resume: codex resume <id>
         if let Some(ref rid) = ctx.resume_id {
             args.push("resume".to_string());
@@ -1643,7 +1737,7 @@ impl CliToolAdapter for CodexAdapter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tempfile::tempdir;
+    use tempfile::{tempdir, TempDir};
 
     #[cfg(windows)]
     #[test]
@@ -1681,6 +1775,38 @@ mod tests {
             allowed_mcp_server_ids: Vec::new(),
             disable_unlisted_mcp_servers: false,
         }
+    }
+
+    fn codex_help_fixture(supports_no_alt_screen: bool) -> (TempDir, String) {
+        let dir = tempdir().unwrap();
+        #[cfg(windows)]
+        let path = dir.path().join("codex-help.cmd");
+        #[cfg(not(windows))]
+        let path = dir.path().join("codex-help");
+
+        #[cfg(windows)]
+        let body = if supports_no_alt_screen {
+            "@echo off\r\necho Options: --no-alt-screen\r\n"
+        } else {
+            "@echo off\r\necho Codex legacy help\r\n"
+        };
+        #[cfg(not(windows))]
+        let body = if supports_no_alt_screen {
+            "#!/bin/sh\nprintf '%s\\n' 'Options: --no-alt-screen'\n"
+        } else {
+            "#!/bin/sh\nprintf '%s\\n' 'Codex legacy help'\n"
+        };
+        fs::write(&path, body).unwrap();
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut permissions = fs::metadata(&path).unwrap().permissions();
+            permissions.set_mode(0o755);
+            fs::set_permissions(&path, permissions).unwrap();
+        }
+
+        (dir, path.to_string_lossy().into_owned())
     }
 
     #[cfg(not(windows))]
@@ -1736,6 +1862,178 @@ mod tests {
             .windows(2)
             .any(|pair| pair[0] == "resume" && pair[1] == "thread-123"));
         assert_eq!(result.args.last().map(String::as_str), Some("hello"));
+    }
+
+    #[test]
+    fn help_capability_parser_distinguishes_inline_flag() {
+        assert!(CodexAdapter::help_supports_no_alt_screen(
+            "Options: --model MODEL --no-alt-screen\n"
+        ));
+        assert!(!CodexAdapter::help_supports_no_alt_screen(
+            "Options: --model MODEL\n"
+        ));
+    }
+
+    #[test]
+    fn build_command_injects_inline_flag_before_resume_and_prompt() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let mut ctx = test_context(Some(&executable));
+        ctx.adapter_options.insert(
+            "extraArgs".to_string(),
+            serde_json::json!(["--extra", "value"]),
+        );
+
+        let result = adapter.build_command(&ctx).unwrap();
+        let inline_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "--no-alt-screen")
+            .expect("inline flag should be injected");
+        let extra_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "--extra")
+            .expect("extra arg should be retained");
+        let resume_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "resume")
+            .expect("resume subcommand should be retained");
+        let prompt_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "hello")
+            .expect("initial prompt should be retained");
+
+        assert!(extra_pos < inline_pos);
+        assert!(inline_pos < resume_pos);
+        assert!(resume_pos < prompt_pos);
+    }
+
+    #[test]
+    fn build_command_omits_inline_flag_when_probe_fails_or_is_unsupported() {
+        let (_dir, executable) = codex_help_fixture(false);
+        let adapter = CodexAdapter::new();
+        let ctx = test_context(Some(&executable));
+
+        let result = adapter.build_command(&ctx).unwrap();
+
+        assert!(!result.args.iter().any(|arg| arg == "--no-alt-screen"));
+        assert!(result
+            .args
+            .windows(2)
+            .any(|pair| pair[0] == "resume" && pair[1] == "thread-123"));
+    }
+
+    #[test]
+    fn build_command_keeps_new_session_prompt_after_inline_flag() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let mut ctx = test_context(Some(&executable));
+        ctx.resume_id = None;
+        ctx.initial_prompt = Some("start fresh".to_string());
+
+        let result = adapter.build_command(&ctx).unwrap();
+        let inline_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "--no-alt-screen")
+            .unwrap();
+        let prompt_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "start fresh")
+            .unwrap();
+
+        assert!(inline_pos < prompt_pos);
+        assert!(!result.args.iter().any(|arg| arg == "resume"));
+    }
+
+    #[test]
+    fn build_command_probe_failure_is_fail_open() {
+        let adapter = CodexAdapter::new();
+        let missing = tempdir().unwrap().path().join("missing-codex");
+        let ctx = test_context(Some(&missing.to_string_lossy()));
+
+        let result = adapter.build_command(&ctx).unwrap();
+
+        assert!(!result.args.iter().any(|arg| arg == "--no-alt-screen"));
+        assert_eq!(result.args.last().map(String::as_str), Some("hello"));
+    }
+
+    #[test]
+    fn build_command_does_not_duplicate_user_inline_flag() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let mut ctx = test_context(Some(&executable));
+        ctx.adapter_options.insert(
+            "extraArgs".to_string(),
+            serde_json::json!(["--no-alt-screen"]),
+        );
+
+        let result = adapter.build_command(&ctx).unwrap();
+
+        assert_eq!(
+            result
+                .args
+                .iter()
+                .filter(|arg| arg.as_str() == "--no-alt-screen")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn build_command_inserts_inline_flag_before_argument_delimiter() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let mut ctx = test_context(Some(&executable));
+        ctx.resume_id = None;
+        ctx.initial_prompt = None;
+        ctx.adapter_options.insert(
+            "extraArgs".to_string(),
+            serde_json::json!(["--", "literal"]),
+        );
+
+        let result = adapter.build_command(&ctx).unwrap();
+        let inline_pos = result
+            .args
+            .iter()
+            .position(|arg| arg == "--no-alt-screen")
+            .unwrap();
+        let delimiter_pos = result.args.iter().position(|arg| arg == "--").unwrap();
+
+        assert!(inline_pos < delimiter_pos);
+    }
+
+    #[test]
+    fn build_command_ignores_literal_inline_flag_after_argument_delimiter() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let mut ctx = test_context(Some(&executable));
+        ctx.resume_id = None;
+        ctx.initial_prompt = None;
+        ctx.adapter_options.insert(
+            "extraArgs".to_string(),
+            serde_json::json!(["--", "--no-alt-screen"]),
+        );
+
+        let result = adapter.build_command(&ctx).unwrap();
+        let delimiter_pos = result.args.iter().position(|arg| arg == "--").unwrap();
+        assert_eq!(result.args[delimiter_pos - 1], "--no-alt-screen");
+        assert_eq!(result.args[delimiter_pos + 1], "--no-alt-screen");
+    }
+
+    #[test]
+    fn noninteractive_command_omits_tui_inline_flag() {
+        let (_dir, executable) = codex_help_fixture(true);
+        let adapter = CodexAdapter::new();
+        let ctx = test_context(Some(&executable));
+
+        let result = adapter.build_noninteractive_command(&ctx).unwrap();
+
+        assert!(!result.args.iter().any(|arg| arg == "--no-alt-screen"));
     }
 
     #[test]

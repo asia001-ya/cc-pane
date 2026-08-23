@@ -21,6 +21,17 @@ const WSL_HOST_PROBE_CACHE_TTL: std::time::Duration = std::time::Duration::from_
 #[cfg(windows)]
 static WSL_HOST_PROBE_CACHE: std::sync::OnceLock<WslHostProbeCache> = std::sync::OnceLock::new();
 
+#[cfg(windows)]
+const WSL_CODEX_NO_ALT_SCREEN_PROBE_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(2);
+#[cfg(windows)]
+const WSL_CODEX_NO_ALT_SCREEN_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(300);
+#[cfg(windows)]
+const WSL_CODEX_NO_ALT_SCREEN_FAILURE_TTL: std::time::Duration = std::time::Duration::from_secs(5);
+#[cfg(windows)]
+static WSL_CODEX_NO_ALT_SCREEN_CACHE: std::sync::OnceLock<cc_cli_adapters::CapabilityProbeCache> =
+    std::sync::OnceLock::new();
+
 /// WSL→Windows 宿主探活结果缓存（进程级）。key 带 port 是因为 orchestrator
 /// 端口随宿主 app 重启变化，而 daemon 进程存活期可能跨越宿主重启。
 /// 只缓存探活**成功**的结果；失败/回退不缓存，下次仍会重试。
@@ -118,6 +129,57 @@ fn wsl_host_probe_bash_arg(port: u16) -> String {
     use base64::Engine as _;
     let encoded = base64::engine::general_purpose::STANDARD.encode(wsl_host_probe_script());
     format!("echo {encoded} | base64 -d | bash -s {port}")
+}
+
+#[cfg(windows)]
+fn wsl_codex_no_alt_screen_probe_bash_arg() -> String {
+    use base64::Engine as _;
+
+    let mut commands = Vec::new();
+    // Use the same native-CLI resolver as the real launch script. This keeps
+    // Windows PATH interop shims out of the capability probe.
+    push_wsl_native_cli_resolution_prelude(&mut commands, "codex");
+    commands.push("exec \"$CCPANES_CLI_BIN\" --help".to_string());
+    let script = commands.join("\n");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(script);
+    format!("echo {encoded} | base64 -d | bash")
+}
+
+#[cfg(windows)]
+fn wsl_codex_no_alt_screen_probe_args(distro: &str) -> Vec<String> {
+    vec![
+        "-d".to_string(),
+        distro.to_string(),
+        "--".to_string(),
+        "bash".to_string(),
+        WSL_BASH_LOGIN_FLAG.to_string(),
+        "-c".to_string(),
+        wsl_codex_no_alt_screen_probe_bash_arg(),
+    ]
+}
+
+#[cfg(windows)]
+fn probe_wsl_codex_no_alt_screen(wsl_path: &Path, distro: &str) -> bool {
+    let key = format!("{}\0{}\0codex", wsl_path.to_string_lossy(), distro);
+    let cache =
+        WSL_CODEX_NO_ALT_SCREEN_CACHE.get_or_init(cc_cli_adapters::CapabilityProbeCache::default);
+    cache.get_or_probe(
+        key,
+        WSL_CODEX_NO_ALT_SCREEN_CACHE_TTL,
+        WSL_CODEX_NO_ALT_SCREEN_FAILURE_TTL,
+        || {
+            let args = wsl_codex_no_alt_screen_probe_args(distro);
+            cc_cli_adapters::run_with_timeout_checked(
+                wsl_path,
+                &args,
+                WSL_CODEX_NO_ALT_SCREEN_PROBE_TIMEOUT,
+            )
+            .and_then(|output| {
+                (!output.trim().is_empty())
+                    .then(|| cc_cli_adapters::CodexAdapter::help_supports_no_alt_screen(&output))
+            })
+        },
+    )
 }
 
 #[cfg(windows)]
@@ -535,6 +597,20 @@ fn push_codex_developer_instructions_arg(
 
 fn push_codex_yolo_mode_arg(codex_args: &mut Vec<String>) {
     codex_args.push("--dangerously-bypass-approvals-and-sandbox".to_string());
+}
+
+fn push_codex_no_alt_screen_arg(codex_args: &mut Vec<String>, supported: bool) {
+    let option_end = codex_args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(codex_args.len());
+    if supported
+        && !codex_args[..option_end]
+            .iter()
+            .any(|arg| arg == "--no-alt-screen")
+    {
+        codex_args.insert(option_end, "--no-alt-screen".to_string());
+    }
 }
 
 /// 生成 WSL Codex 的 MCP 禁用前导脚本（**不再隔离 CODEX_HOME**）。
@@ -1627,6 +1703,12 @@ impl TerminalService {
         }
         // extraArgs 追加在 resume 子命令 / positional prompt 之前
         codex_args.extend(cc_cli_adapters::extra_args_from_options(adapter_options));
+        // Probe after collecting user extraArgs so an explicit flag is not
+        // duplicated. The flag must still precede resume and the prompt.
+        push_codex_no_alt_screen_arg(
+            &mut codex_args,
+            probe_wsl_codex_no_alt_screen(&wsl.wsl_path, &wsl.distro),
+        );
         // resume 前预检：codex 会话库里若已无该 id 的 rollout 文件（被存错/从未落盘/v4 抓错），
         // 拿它去 `codex resume <id>` 会被 codex 拒绝并秒退 → pane 半残。此时回退为开新会话。
         // fail-open：仅在"确定不存在"时丢弃 resume；检查本身失败则保留，避免误伤。
@@ -1728,11 +1810,12 @@ impl TerminalService {
 mod tests {
     #[cfg(windows)]
     use super::build_wsl_managed_adapter_plan;
-    #[cfg(windows)]
-    use super::wsl_host_probe_bash_arg;
     use super::WslHostProbeCache;
+    #[cfg(windows)]
+    use super::WSL_BASH_LOGIN_FLAG;
     use super::{
-        append_codex_resume_args, push_codex_developer_instructions_arg, push_codex_yolo_mode_arg,
+        append_codex_resume_args, push_codex_developer_instructions_arg,
+        push_codex_no_alt_screen_arg, push_codex_yolo_mode_arg,
         push_wsl_codex_mcp_isolation_prelude, push_wsl_native_cli_resolution_prelude,
         render_wsl_launch_script, wsl_host_probe_script, wsl_model_id,
     };
@@ -1744,6 +1827,11 @@ mod tests {
     };
     #[cfg(windows)]
     use super::{windows_path_to_wsl, wsl_claude_mcp_config_paths};
+    #[cfg(windows)]
+    use super::{
+        wsl_codex_no_alt_screen_probe_args, wsl_codex_no_alt_screen_probe_bash_arg,
+        wsl_host_probe_bash_arg,
+    };
     use crate::models::CliTool;
     use cc_cli_adapters::CliProvider;
     use std::collections::HashMap;
@@ -2203,6 +2291,93 @@ mod tests {
         append_codex_resume_args(&mut args, None, Some("open the task"));
 
         assert_eq!(args, vec!["open the task"]);
+    }
+
+    #[test]
+    fn codex_inline_flag_is_optional_and_precedes_resume() {
+        let mut args = vec!["-C".to_string(), "/workspace/project".to_string()];
+        push_codex_no_alt_screen_arg(&mut args, true);
+        append_codex_resume_args(&mut args, Some("session-123"), Some("continue"));
+
+        assert_eq!(
+            args,
+            vec![
+                "-C",
+                "/workspace/project",
+                "--no-alt-screen",
+                "resume",
+                "session-123",
+                "continue",
+            ]
+        );
+    }
+
+    #[test]
+    fn codex_inline_flag_degrades_without_probe_support() {
+        let mut args = vec!["-C".to_string(), "/workspace/project".to_string()];
+        push_codex_no_alt_screen_arg(&mut args, false);
+        append_codex_resume_args(&mut args, Some("session-123"), Some("continue"));
+
+        assert!(!args.iter().any(|arg| arg == "--no-alt-screen"));
+        assert_eq!(args[2], "resume");
+    }
+
+    #[test]
+    fn codex_inline_flag_is_not_duplicated_when_extra_args_include_it() {
+        let mut args = vec!["--no-alt-screen".to_string()];
+        push_codex_no_alt_screen_arg(&mut args, true);
+        append_codex_resume_args(&mut args, Some("session-123"), Some("continue"));
+
+        assert_eq!(
+            args.iter()
+                .filter(|arg| arg.as_str() == "--no-alt-screen")
+                .count(),
+            1
+        );
+        assert_eq!(args[1], "resume");
+    }
+
+    #[test]
+    fn codex_inline_flag_precedes_argument_delimiter() {
+        let mut args = vec!["--".to_string(), "literal".to_string()];
+        push_codex_no_alt_screen_arg(&mut args, true);
+
+        assert_eq!(args, vec!["--no-alt-screen", "--", "literal"]);
+    }
+
+    #[test]
+    fn codex_inline_flag_ignores_literal_after_argument_delimiter() {
+        let mut args = vec!["--".to_string(), "--no-alt-screen".to_string()];
+        push_codex_no_alt_screen_arg(&mut args, true);
+
+        assert_eq!(args, vec!["--no-alt-screen", "--", "--no-alt-screen"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn wsl_codex_probe_script_uses_native_cli_and_help() {
+        use base64::Engine as _;
+
+        let arg = wsl_codex_no_alt_screen_probe_bash_arg();
+        assert!(arg.ends_with("| base64 -d | bash"));
+        assert!(!arg.contains('"') && !arg.contains('\''));
+        let encoded = arg
+            .strip_prefix("echo ")
+            .and_then(|rest| rest.split_once(' ').map(|(b64, _)| b64))
+            .expect("base64 blob");
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .expect("valid base64");
+        let script = String::from_utf8(decoded).expect("utf8");
+        assert!(script.contains("type -pa \"$CCPANES_CLI_NAME\""));
+        assert!(script.contains("CCPANES_CLI_BIN=\"\""));
+        assert!(script.ends_with("exec \"$CCPANES_CLI_BIN\" --help"));
+
+        let args = wsl_codex_no_alt_screen_probe_args("Ubuntu");
+        assert_eq!(
+            args[0..6],
+            ["-d", "Ubuntu", "--", "bash", WSL_BASH_LOGIN_FLAG, "-c"]
+        );
     }
 
     #[test]

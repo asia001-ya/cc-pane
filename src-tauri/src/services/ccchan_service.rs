@@ -846,7 +846,7 @@ impl CCChanService {
             disable_unlisted_mcp_servers: false,
         };
         let result = adapter
-            .build_command(&ctx)
+            .build_noninteractive_command(&ctx)
             .map_err(|error| AppError::from(error.to_string()))?;
         let mut args = vec![
             "exec".to_string(),
